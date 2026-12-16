@@ -1,4 +1,14 @@
 import { test, expect } from '@playwright/test'
+
+test('Swagger 无需外网即可渲染接口列表', async ({ page }) => {
+  const api = 'http://127.0.0.1:18081'
+  await page.route('**/*', route =>
+    route.request().url().startsWith(api + '/') ? route.continue() : route.abort()
+  )
+  await page.goto(api + '/docs')
+  await expect(page.locator('.opblock').first()).toBeVisible()
+  await expect(page.locator('.opblock-summary-path').filter({hasText:'/api/v1/admin/login'})).toBeVisible()
+})
 import { createServer, type ViteDevServer } from 'vite'
 
 let server: ViteDevServer

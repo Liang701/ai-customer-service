@@ -8,14 +8,17 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 
 from . import repository as repo
 from . import service as s
 from .contracts import Ack, Conversation, Failure, History, Login, Message, Token
 from .db import init, query, tx
 from .domain import ConversationError, Operator
+from .settings import ROOT
 
 sessions = {}
 
@@ -35,10 +38,26 @@ async def lifespan(app):
 app = FastAPI(
     title="青屿客服",
     version="0.1.0",
+    docs_url=None,
     lifespan=lifespan,
     responses={k: {"model": Failure} for k in (401, 404, 409, 422, 500)},
 )
 api = "/api/v1"
+app.mount("/docs-assets", StaticFiles(directory=ROOT / "backend/static/swagger"))
+
+
+@app.get("/docs", include_in_schema=False)
+async def swagger(request: Request):
+    prefix = request.scope.get("root_path", "").rstrip("/")
+    assets = prefix + "/docs-assets"
+    return get_swagger_ui_html(
+        openapi_url=prefix + app.openapi_url,
+        title=app.title + " · 接口文档",
+        swagger_js_url=assets + "/swagger-ui-bundle.js",
+        swagger_css_url=assets + "/swagger-ui.css",
+        swagger_favicon_url=assets + "/favicon-32x32.png",
+        swagger_ui_parameters={"validatorUrl": None},
+    )
 
 
 @app.middleware("http")
