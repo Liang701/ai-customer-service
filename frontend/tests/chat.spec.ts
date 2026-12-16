@@ -2,12 +2,19 @@ import { test, expect } from '@playwright/test'
 
 test('Swagger 无需外网即可渲染接口列表', async ({ page }) => {
   const api = 'http://127.0.0.1:18081'
-  await page.route('**/*', route =>
-    route.request().url().startsWith(api + '/') ? route.continue() : route.abort()
+  await page.route('**/*', (route) =>
+    route
+      .request()
+      .url()
+      .startsWith(api + '/')
+      ? route.continue()
+      : route.abort(),
   )
   await page.goto(api + '/docs')
   await expect(page.locator('.opblock').first()).toBeVisible()
-  await expect(page.locator('.opblock-summary-path').filter({hasText:'/api/v1/admin/login'})).toBeVisible()
+  await expect(
+    page.locator('.opblock-summary-path').filter({ hasText: '/api/v1/admin/login' }),
+  ).toBeVisible()
 })
 import { createServer, type ViteDevServer } from 'vite'
 
@@ -56,4 +63,67 @@ test('客户咨询、人工接管、恢复及会话隔离', async ({ browser, pa
   await page.locator('.list button').filter({ hasText: '帆布袋' }).click()
   await expect(page.locator('article').last()).toContainText('80 美元')
   await agent.close()
+})
+
+test('管理端配置版本、规则编辑与 FAQ 失效', async ({ page, browser, baseURL }) => {
+  await page.goto('/admin/agent')
+  await page.locator('input[type=password]').fill('test-only')
+  await page.getByRole('button', { name: '登录工作台' }).click()
+  await expect(page.locator('.agent-grid')).toBeVisible()
+  await page.locator('.pair input').first().fill('小青')
+  await page.getByRole('button', { name: '保存为新版本' }).click()
+  await expect(page.getByText('当前 v2')).toBeVisible()
+  const visitor = await browser.newPage({ baseURL })
+  await visitor.goto('/chat')
+  await expect(visitor.getByText('您好，我是小青')).toBeVisible()
+  await page.getByRole('link', { name: '业务资料' }).click()
+  await page.getByRole('button', { name: /业务规则/ }).click()
+  await page.locator('tr').filter({ hasText: 'P04' }).getByText('编辑').click()
+  await page.locator('.editor textarea').fill('样品申请一次 100 美元')
+  await page.getByRole('button', { name: '保存资料' }).click()
+  await expect(page.locator('tr').filter({ hasText: 'P04' })).toContainText('100 美元')
+  await page.getByRole('button', { name: /常见问答/ }).click()
+  await expect(page.locator('tr').filter({ hasText: 'Q09' })).toContainText('引用失效')
+  await visitor.locator('textarea').fill('两款样品一次申请要付两次服务费吗？')
+  await visitor.locator('textarea').press('Enter')
+  await expect(visitor.locator('article').last()).toContainText('100 美元')
+  await page.locator('tr').filter({ hasText: 'Q09' }).getByText('编辑').click()
+  await page.locator('.editor textarea').fill('多款一起申请只收一次 100 美元')
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: '保存资料' }).click()
+  await expect(page.locator('tr').filter({ hasText: 'Q09' }).locator('.el-tag')).toHaveText('启用')
+  await visitor.close()
+})
+
+test('商品新增、搜索、停用、启用和删除', async ({ page }) => {
+  await page.goto('/admin/knowledge')
+  await page.locator('input[type=password]').fill('test-only')
+  await page.getByRole('button', { name: '登录工作台' }).click()
+  await page.getByRole('button', { name: '新增商品' }).click()
+  await page.getByPlaceholder('保存后不可修改').fill('TEST01')
+  for (const [key, value] of Object.entries({
+    商品名称: '装饰摆件',
+    分类: '摆件',
+    规格: '10 cm',
+    材质: '陶瓷',
+    定制工艺: '印刷',
+    装箱量: '20 个/箱',
+  })) {
+    await page.getByLabel(key, { exact: true }).fill(value)
+  }
+  const colors = page.getByPlaceholder('输入颜色后按回车')
+  await colors.fill('浅绿')
+  await colors.press('Enter')
+  await page.getByRole('button', { name: '保存资料' }).click()
+  await expect(page.locator('.editor')).not.toBeVisible()
+  await page.getByPlaceholder('搜索编号、标题或内容').fill('TEST01')
+  const row = page.locator('tbody tr').filter({ hasText: 'TEST01' })
+  await expect(row).toContainText('装饰摆件')
+  for (const op of ['停用', '启用', '删除']) {
+    await row.getByRole('button', { name: op }).click()
+    await page.locator('.el-message-box').getByRole('button', { name: op }).click()
+    if (op !== '删除')
+      await expect(row.locator('.el-tag')).toHaveText(op === '停用' ? '已停用' : '启用')
+  }
+  await expect(page.getByText('没有匹配的资料')).toBeVisible()
 })

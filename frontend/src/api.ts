@@ -6,12 +6,16 @@ const storage = admin ? sessionStorage : localStorage
 const key = admin ? 'operator' : 'visitor'
 export const token = () => storage.getItem(key) || ''
 export const save = (v: string) => storage.setItem(key, v)
-export async function api<T = unknown>(path: string, body?: unknown): Promise<T> {
+export async function api<T = unknown>(
+  path: string,
+  body?: unknown,
+  method = body === undefined ? 'GET' : 'POST',
+): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (token())
     headers[admin ? 'Authorization' : 'X-Visitor-Token'] = admin ? 'Bearer ' + token() : token()
   const response = await fetch('/api/v1/' + path, {
-    method: body === undefined ? 'GET' : 'POST',
+    method,
     headers,
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(24000),
@@ -21,6 +25,15 @@ export async function api<T = unknown>(path: string, body?: unknown): Promise<T>
     location.replace(admin ? '/admin/login' : '/chat')
   }
   const result = await response.json()
-  if (!response.ok) throw new Error(result.detail || '服务暂不可用')
+  if (!response.ok) throw new ApiError(result.detail || '服务暂不可用', response.status)
   return result
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message)
+  }
 }

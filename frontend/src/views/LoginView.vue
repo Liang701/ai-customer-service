@@ -14,7 +14,10 @@ async function signIn() {
         })
       ).token,
     )
-    location.replace('/admin/conversations')
+    const next = new URLSearchParams(location.search).get('next')
+    location.replace(
+      next && /^\/admin\/(agent|knowledge)$/.test(next) ? next : '/admin/conversations',
+    )
   } catch (e) {
     warn(e)
   }

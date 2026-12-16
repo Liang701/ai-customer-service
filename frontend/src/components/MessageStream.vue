@@ -14,7 +14,7 @@ watch(
   },
   { flush: 'post' },
 )
-const names = { customer: '客户', ai: '小屿 · AI', human: '人工客服', system: '系统' }
+const names = { customer: '客户', ai: 'AI', human: '人工客服', system: '系统' }
 const prompts = [
   '200 个带拉链的帆布袋有哪些颜色？',
   '保温杯有哪些款式？',
@@ -25,7 +25,7 @@ const prompts = [
   <div class="stream" aria-live="polite" ref="scroll">
     <div v-if="!messages.length" class="welcome">
       <i class="mark"><Present /></i>
-      <h1>{{ admin ? '等待客户咨询' : '您好，我是小屿' }}</h1>
+      <h1>{{ admin ? '等待客户咨询' : '您好，我是' + (current?.agent_name || '…') }}</h1>
       <p>
         {{
           admin
@@ -44,10 +44,13 @@ const prompts = [
       :key="m.id"
       :class="{ mine: m.role === (admin ? 'human' : 'customer'), event: m.role === 'system' }"
     >
-      <small v-if="m.role !== 'system'">{{ names[m.role] }} · {{ clock(m.created) }}</small>
+      <small v-if="m.role !== 'system'"
+        >{{ m.role === 'ai' ? current?.agent_name + ' · AI' : names[m.role] }} ·
+        {{ clock(m.created) }}</small
+      >
       <div>{{ m.content }}</div>
       <small v-if="m.citations.length">依据 · {{ m.citations.join(' / ') }}</small>
     </article>
-    <small v-if="current?.busy && !admin">小屿正在查询资料…</small>
+    <small v-if="current?.busy && !admin">{{ current.agent_name }}正在查询资料…</small>
   </div>
 </template>

@@ -1,6 +1,8 @@
 export type Chat = {
   id: string
   title: string
+  agent_name: string
+  agent_role: string
   busy: boolean
   updated: number
   status: 'AI_ACTIVE' | 'WAITING_HUMAN' | 'HUMAN_ACTIVE'

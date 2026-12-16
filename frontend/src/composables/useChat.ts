@@ -20,15 +20,8 @@ export function useChat() {
 
   let refreshing = false,
     generation = 0
-  async function signOut() {
-    try {
-      await api('admin/logout', {})
-    } finally {
-      save('')
-      location.replace('/admin/login')
-    }
-  }
   async function choose(chat: Chat) {
+    if (admin) sessionStorage.setItem('selected', chat.id)
     generation++
     current.value = chat
     messages.value = []
@@ -74,7 +67,11 @@ export function useChat() {
     try {
       if (!admin && !token()) save((await api<{ token: string }>('visitors', {})).token)
       chats.value = await api<Chat[]>('conversations')
-      if (!current.value && chats.value.length) await choose(chats.value[0])
+      if (!current.value && chats.value.length)
+        await choose(
+          (admin && chats.value.find((c) => c.id === sessionStorage.getItem('selected'))) ||
+            chats.value[0],
+        )
       else if (!current.value && !admin) await create()
       else await sync()
       offline.value = false
@@ -141,6 +138,5 @@ export function useChat() {
     create,
     action,
     send,
-    signOut,
   }
 }

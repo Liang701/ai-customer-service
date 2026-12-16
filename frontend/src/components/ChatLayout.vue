@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import {
-  Plus,
-  ChatDotRound,
-  Promotion,
-  Present,
-  SwitchButton,
-  Menu as MenuIcon,
-} from '@element-plus/icons-vue'
+import { Plus, ChatDotRound, Promotion, Present, Menu as MenuIcon } from '@element-plus/icons-vue'
 import MessageStream from './MessageStream.vue'
 import { admin } from '../api'
 import { clock, labels } from '../display'
@@ -24,13 +17,12 @@ const {
   create,
   action,
   send,
-  signOut,
 } = useChat()
 </script>
 <template>
-  <main>
+  <main class="chat">
     <nav :class="{ open: menu }">
-      <header>
+      <header v-if="!admin">
         <i class="mark"><Present /></i><strong>青屿 {{ admin ? '客服工作台' : '礼品采购' }}</strong>
       </header>
       <el-button v-if="!admin" :icon="Plus" type="primary" @click="create">新建会话</el-button>
@@ -52,15 +44,15 @@ const {
       </div>
       <footer>
         <small>{{ provider === 'mock' ? '本地演示 · Mock' : provider }}</small>
-        <button v-if="admin" @click="signOut"><SwitchButton />退出</button>
-        <a v-else href="/admin/conversations" target="_blank" rel="noopener">客服入口 ↗</a>
+
+        <a v-if="!admin" href="/admin/conversations" target="_blank" rel="noopener">客服入口 ↗</a>
       </footer>
     </nav>
     <div v-if="menu" class="veil" @click="menu = false"></div>
     <section>
       <header>
         <button class="mobile" aria-label="会话列表" @click="menu = !menu"><MenuIcon /></button>
-        <strong>{{ admin ? '会话中心' : '小屿' }}</strong>
+        <strong>{{ admin ? '会话中心' : current?.agent_name }}</strong>
         <small v-if="offline" class="waiting">连接中断，正在重试</small>
         <small v-else-if="current" class="status">● {{ labels[current.status] }}</small>
 
