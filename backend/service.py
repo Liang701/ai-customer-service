@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import time
 
 from sqlalchemy.engine import Connection
 
@@ -19,7 +20,7 @@ def change(db: Connection, row: dict, target: State) -> None:
     check_transition(row["status"], target)
     query(
         db,
-        "UPDATE conversations SET status=:s, version=version+1,active_request_id=NULL WHERE id=:c",
+        "UPDATE conversations SET status=:s,simulation=NULL,expires=NULL, version=version+1,active_request_id=NULL WHERE id=:c",
         s=target,
         c=row["id"],
     )
@@ -93,7 +94,7 @@ async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
         )
         query(
             db,
-            "UPDATE conversations SET active_request_id=:r WHERE id=:c",
+            "UPDATE conversations SET simulation=NULL,expires=NULL,active_request_id=:r WHERE id=:c",
             c=cid,
             r=rid,
         )
@@ -117,6 +118,7 @@ async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
         ids=ids,
         facts=evidence,
         question=body.content,
+        simulation=row["simulation"] if (row["expires"] or 0) > time.time() else None,
     )
     try:
         answer, refs = await ai.run(cid, rid, payload, valid)
@@ -128,6 +130,11 @@ async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
                 "UPDATE conversations SET active_request_id=NULL WHERE " + guard,
                 **params,
             )
+            query(
+                db,
+                "UPDATE llm_call_logs SET outcome='interrupted' WHERE request_id=:r",
+                r=rid,
+            )
         raise
     with tx(True) as db:
         # The conditional update and assistant message must commit together.
@@ -138,6 +145,7 @@ async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
             ctx=encode(context),
             **params,
         )
+        outcome = "discarded"
         if changed.rowcount:
             latest = catalog(db)
             if any(
@@ -146,6 +154,18 @@ async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
                 or latest[k]["version"] != v
                 for k, v in snapshot.items()
             ):
+                outcome = "stale"
                 append(db, cid, "system", "资料刚刚更新，请重新提问以获取最新信息。")
             else:
+                outcome = "sent"
                 append(db, cid, "ai", answer, refs=refs, evidence=snapshot)
+        query(
+            db,
+            """UPDATE llm_call_logs
+               SET outcome=CASE WHEN :o='sent' AND result!='success' THEN 'fallback' ELSE :o END
+               WHERE request_id=:r AND attempt=(
+                   SELECT max(attempt) FROM llm_call_logs WHERE request_id=:r
+               )""",
+            o=outcome,
+            r=rid,
+        )

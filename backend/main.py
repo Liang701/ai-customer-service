@@ -17,6 +17,7 @@ from . import repository as repo
 from . import service as s
 from .contracts import Ack, Conversation, Failure, History, Login, Message, Token
 from .db import init, query, tx
+from .diagnostics import router as diagnostics
 from .domain import ConversationError, Operator
 from .management import router
 from .settings import ROOT
@@ -32,13 +33,21 @@ async def lifespan(app):
             db,
             "UPDATE conversations SET active_request_id=NULL,version=version+1 WHERE active_request_id IS NOT NULL",
         )
+        query(
+            db,
+            "UPDATE conversations SET simulation=NULL,expires=NULL WHERE simulation IS NOT NULL",
+        )
+        query(
+            db,
+            "UPDATE llm_call_logs SET outcome='interrupted' WHERE outcome='pending' OR (outcome='retry' AND NOT EXISTS (SELECT 1 FROM llm_call_logs AS next WHERE next.request_id=llm_call_logs.request_id AND next.attempt=2))",
+        )
     yield
     sessions.clear()
 
 
 app = FastAPI(
     title="青屿客服",
-    version="0.3.0",
+    version="0.4.0",
     docs_url=None,
     lifespan=lifespan,
     responses={k: {"model": Failure} for k in (401, 404, 409, 422, 500)},
@@ -234,4 +243,5 @@ async def transition(cid: str, action: Literal["takeover", "resume"], _=Depends(
     return {"ok": True}
 
 
+app.include_router(diagnostics, dependencies=[Depends(admin)])
 app.include_router(router, dependencies=[Depends(admin)])

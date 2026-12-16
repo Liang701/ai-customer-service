@@ -12,6 +12,7 @@ export const router = createRouter({
       children: [
         { path: '', redirect: '/admin/conversations' },
         { path: 'conversations', component: () => import('./views/WorkspaceView.vue') },
+        { path: 'calls', component: () => import('./views/CallsView.vue') },
         { path: 'agent', component: () => import('./views/AgentView.vue') },
         { path: 'knowledge', component: () => import('./views/KnowledgeView.vue') },
       ],

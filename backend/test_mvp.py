@@ -96,6 +96,7 @@ def test_race(client, monkeypatch):
     r = c.get(p + "/messages", headers=u).json()
     assert not r["conversation"]["context"]
     assert all(m["role"] != "ai" for m in r["messages"])
+    assert c.get("admin/calls", headers=a).json()["items"][0]["outcome"] == "discarded"
 
 
 @pytest.mark.parametrize("mode", ["timeout", "empty"])
@@ -392,3 +393,75 @@ def test_fee_followup_after_product_selection(client):
         assert "P04" in reply["citations"]
         assert "80 美元" in reply["content"]
     assert "P01" in answers[3]["citations"] and "P04" not in answers[3]["citations"]
+
+
+@pytest.mark.parametrize("mode", ["empty", "timeout", "timeout_once", "empty_once"])
+def test_next_request_simulation(client, monkeypatch, mode):
+    c, u, a, p = client
+    path = "admin/" + p + "/simulation"
+    assert c.put(path, headers=a, json={"scenario": mode}).is_success
+    other = "conversations/" + c.post("conversations", headers=u).json()["id"]
+    assert send(c, u, other, "另一会话").is_success
+    assert c.get("admin/calls", headers=a).json()["items"][0]["scenario"] == "normal"
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setattr(
+        ai,
+        "build_provider",
+        lambda _: pytest.fail("simulation reached default provider"),
+    )
+    response = send(c, u, p, "B203 电话 13800000000")
+    assert response.is_success
+    params = {
+        "conversation_id": p.split("/")[1],
+        "request_id": response.headers["X-Request-ID"],
+    }
+    report = c.get("admin/calls", headers=a, params=params)
+    assert "13800000000" not in report.text and "B203" not in report.text
+    assert report.json()["scenario"] is None
+    last, first = report.json()["items"]
+    assert first["result"] == mode.split("_")[0] and first["outcome"] == "retry"
+    assert last["outcome"] == ("sent" if mode.endswith("_once") else "fallback")
+    assert last["attempt"] == 2 and last["scenario"] == mode
+    assert c.get(
+        "admin/calls", headers=a, params={**params, "errors_only": True}
+    ).json()["total"] == (1 if mode.endswith("_once") else 2)
+
+
+def test_simulation_access_expiry_and_handoff(client):
+    c, u, a, p = client
+    url = "admin/" + p + "/simulation"
+    body = {"scenario": "empty"}
+    assert c.put(url, headers=u, json=body).status_code == 401
+    assert c.get("admin/calls", headers=u).status_code == 401
+    assert c.put(url, headers=a, json={"scenario": "custom"}).status_code == 422
+    assert c.put(url, headers=a, json=body).is_success
+    with db.tx(True) as conn:
+        db.query(conn, "UPDATE conversations SET expires=1")
+    assert send(c, u, p, "B203").is_success
+    assert c.put(url, headers=a, json=body).is_success
+    assert c.post("admin/" + p + "/takeover", headers=a).is_success
+    assert c.put(url, headers=a, json=body).status_code == 409
+    assert c.post("admin/" + p + "/resume", headers=a).is_success
+    assert send(c, u, p, "B203", "2").is_success
+    assert [r["scenario"] for r in c.get("admin/calls", headers=a).json()["items"]] == [
+        "normal",
+        "normal",
+    ]
+
+
+def test_redacted_provider_failure(client, monkeypatch):
+    c, u, a, p = client
+
+    async def fail(*_):
+        raise ai.ProviderError("private diagnostic")
+
+    monkeypatch.setattr(MockProvider, "generate", fail)
+    send(c, u, p, "private question")
+    report = c.get("admin/calls", headers=a)
+    assert "private" not in report.text
+    assert report.json()["items"][0]["result"] == "provider_error"
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "nan")
+    send(c, u, p, "private question", "2")
+    assert (
+        c.get("admin/calls", headers=a).json()["items"][0]["result"] == "configuration"
+    )

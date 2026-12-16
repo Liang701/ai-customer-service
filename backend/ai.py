@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 
 from .db import query, tx
-from .providers import ProviderError, build_provider
+from .providers import MockProvider, ProviderError, build_provider
 from .settings import ModelSettings
 
 
@@ -33,19 +33,35 @@ async def run(
     cid: str, rid: str, payload: dict, valid: Callable[[], bool]
 ) -> tuple[str, list[str]]:
     fallback = ("智能客服暂时不可用，请稍后再试或转人工。", [])
-    try:
-        settings = ModelSettings.load()
-    except ValueError:
-        return fallback
-    deadline = time.monotonic() + settings.budget
-    provider = build_provider(settings)
+    scenario = payload.get("simulation")
+    provider = None
+    timeout, budget = 0.3, 2.0
+    if scenario:
+        provider = MockProvider(scenario)
+    else:
+        try:
+            settings = ModelSettings.load()
+            timeout, budget = settings.timeout, settings.budget
+            provider = build_provider(settings)
+            if settings.provider == "mock":
+                scenario = (
+                    settings.scenario
+                    if settings.scenario
+                    in ("normal", "timeout", "empty", "timeout_once", "empty_once")
+                    else "unknown"
+                )
+        except ValueError:
+            pass
+    deadline = time.monotonic() + budget
     for attempt in (1, 2):
         start = time.monotonic()
         if not valid() or start >= deadline:
             break
         try:
+            if provider is None:
+                raise ProviderError("configuration")
             answer, refs = await asyncio.wait_for(
-                provider.generate(payload), min(settings.timeout, deadline - start)
+                provider.generate(payload), min(timeout, deadline - start)
             )
             if not isinstance(refs, list) or not all(
                 isinstance(k, str) and k in payload["facts"] for k in refs
@@ -60,15 +76,30 @@ async def run(
         except TimeoutError:
             status = "timeout"
         except ProviderError as exc:
-            status = str(exc)
+            code = str(exc)
+            status = (
+                code
+                if code in ("configuration", "connection", "upstream", "invalid_format")
+                or re.fullmatch(r"http_[45]\d{2}", code)
+                else "provider_error"
+            )
         except ValueError:
             status = "format_or_configuration"
         except Exception:
             status = "provider_error"
+        retry = (
+            status in ("timeout", "empty", "upstream", "connection")
+            and attempt == 1
+            and time.monotonic() + 0.5 < deadline
+            and valid()
+        )
         with tx(True) as db:
             query(
                 db,
-                "INSERT INTO llm_call_logs VALUES(:r,:n,:ms,:s,:c)",
+                "INSERT INTO llm_call_logs(request_id,attempt,duration_ms,result,conversation_id,created,scenario,outcome) VALUES(:r,:n,:ms,:s,:c,:t,:mode,:outcome)",
+                t=time.time(),
+                mode=scenario,
+                outcome="retry" if retry else "pending",
                 r=rid,
                 n=attempt,
                 ms=int((time.monotonic() - start) * 1000),
@@ -79,11 +110,7 @@ async def run(
             return answer, list(dict.fromkeys(refs))
         if status in ("invalid_citation", "unsupported_claim"):
             return "该问题需要人工核实。", []
-        if (
-            status not in ("timeout", "empty", "upstream", "connection")
-            or attempt == 2
-            or time.monotonic() + 0.5 >= deadline
-        ):
+        if not retry:
             break
         await asyncio.sleep(0.5)
     return fallback

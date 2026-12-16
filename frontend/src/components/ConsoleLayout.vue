@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { Present, ChatDotRound, Collection, Setting, SwitchButton } from '@element-plus/icons-vue'
+import {
+  Present,
+  ChatDotRound,
+  Collection,
+  Setting,
+  SwitchButton,
+  Monitor,
+} from '@element-plus/icons-vue'
 import { api, save } from '../api'
 import '../console.scss'
 async function logout() {
@@ -19,6 +26,7 @@ async function logout() {
       <RouterLink to="/admin/conversations"><ChatDotRound />会话中心</RouterLink>
       <RouterLink to="/admin/knowledge"><Collection />业务资料</RouterLink>
       <RouterLink to="/admin/agent"><Setting />Agent 配置</RouterLink>
+      <RouterLink to="/admin/calls"><Monitor />模型诊断</RouterLink>
       <button aria-label="退出登录" @click="logout"><SwitchButton /><span>退出</span></button>
     </div>
     <RouterView />

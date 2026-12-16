@@ -22,6 +22,9 @@ import ChatLayout from '../components/ChatLayout.vue'
         <p>{{ chat.context.customization || '—' }}</p>
         <small>期望到货</small>
         <p>{{ chat.context.expected_delivery || '—' }}</p>
+        <RouterLink :to="{ path: '/admin/calls', query: { cid: chat.id } }"
+          >本会话调用记录 ↗</RouterLink
+        >
       </aside>
     </template></ChatLayout
   >

@@ -42,3 +42,7 @@ Remove-Item Env:DB_PATH
 ```
 
 示例使用全新临时库。0002 可回退到 0001，禁止通过回退基线删表。灾难恢复使用已验证的备份。当前采用 SQLAlchemy Core 文本 SQL，新增 revision 用 alembic revision -m 后手写迁移并评审，未配置 ORM 自动生成。
+
+## 0004 模型诊断
+
+conversations 新增 simulation、expires，llm_call_logs 新增 created、scenario、outcome 与时间索引。字段均可为空，旧记录不补造时间。启动清理未消费模拟和中断状态。降级会丢弃这些新增字段，先备份数据库。
