@@ -1,12 +1,32 @@
 """Bounded model gateway. Provider lifetime is one customer turn."""
 
 import asyncio
+import re
 import time
 from collections.abc import Callable
 
 from .db import query, tx
 from .providers import ProviderError, build_provider
 from .settings import ModelSettings
+
+
+def unsupported_claim(answer: str, facts: dict) -> bool:
+    """Reject common explicit commitments and SKUs absent from this turn."""
+    assertions = re.sub(
+        r"(不能|无法|不|没法|难以)(?:保证|确保|承诺|确定|一定|肯定)", "", answer
+    )
+    if re.search(
+        r"(保证|肯定|一定|确保|承诺|包准|准时|可以在|一定能).{0,10}(送达|到货|发货|到达|能到)|(?:库存充足|现货充足|保证有货|有现货可发)|(?:单价|报价)(?:为|是|仅需|只需|[:：])?\s*[$￥]?\d",
+        assertions,
+    ):
+        return True
+    products = {k.upper() for k, item in facts.items() if "sku" in item}
+    return any(
+        code.upper() not in products
+        for code in re.findall(
+            r"(?<![A-Za-z0-9])[BCNT]\d{3}(?![A-Za-z0-9])", answer, re.I
+        )
+    )
 
 
 async def run(
@@ -33,6 +53,8 @@ async def run(
                 status = "invalid_citation"
             elif not isinstance(answer, str) or not answer.strip():
                 status = "empty"
+            elif unsupported_claim(answer, payload["facts"]):
+                status = "unsupported_claim"
             else:
                 status = "success"
         except TimeoutError:
@@ -54,8 +76,8 @@ async def run(
                 c=cid,
             )
         if status == "success":
-            return answer, refs
-        if status == "invalid_citation":
+            return answer, list(dict.fromkeys(refs))
+        if status in ("invalid_citation", "unsupported_claim"):
             return "该问题需要人工核实。", []
         if (
             status not in ("timeout", "empty", "upstream", "connection")

@@ -6,7 +6,14 @@ export type Chat = {
   busy: boolean
   updated: number
   status: 'AI_ACTIVE' | 'WAITING_HUMAN' | 'HUMAN_ACTIVE'
-  context: { product_skus?: string[]; quantity?: number; expected_delivery?: string }
+  context: {
+    product_skus?: string[]
+    quantity?: number
+    unit?: string
+    color?: string
+    customization?: string
+    expected_delivery?: string
+  }
 }
 export type Message = {
   id: number
@@ -14,6 +21,7 @@ export type Message = {
   content: string
   created: number
   citations: string[]
+  citation_versions: Record<string, number>
 }
 
 export type Action = 'handoff' | 'takeover' | 'resume'

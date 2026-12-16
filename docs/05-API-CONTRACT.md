@@ -32,3 +32,8 @@
 |409|MESSAGE_ID_CONFLICT|检查请求内容，新消息换新编号|
 |422|INVALID_REQUEST|校验字段、长度和游标|
 |500|INTERNAL_ERROR|保留请求 ID，先检查消息是否已入库|
+
+
+## V0.3 增量字段
+
+conversation.context 新增可选 unit、color 和 customization。messages 中新增 citation_versions，映射已引用编号到当时的版本。无历史快照时为空对象，客户端不得展示成当前知识版本。

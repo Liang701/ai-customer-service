@@ -49,7 +49,16 @@ const prompts = [
         {{ clock(m.created) }}</small
       >
       <div>{{ m.content }}</div>
-      <small v-if="m.citations.length">依据 · {{ m.citations.join(' / ') }}</small>
+      <small v-if="m.citations.length"
+        >依据 ·
+        {{
+          m.citations
+            .map((key) =>
+              m.citation_versions?.[key] ? key + ' · v' + m.citation_versions[key] : key,
+            )
+            .join(' / ')
+        }}</small
+      >
     </article>
     <small v-if="current?.busy && !admin">{{ current.agent_name }}正在查询资料…</small>
   </div>

@@ -19,37 +19,29 @@ class ProviderError(Exception):
 
 def mock(q: str, ctx: dict, ids: list[str], facts: dict) -> tuple[str, list[str]]:
     for key, item in facts.items():
-        if "answer" in item:
+        if "answer" in item and q.strip().rstrip("?？") == item["question"].rstrip(
+            "?？"
+        ):
             return item["answer"], [key, *item["references"]]
-    for key, item in facts.items():
-        if "title" in item and item["title"] in q:
-            return item["content"], [key]
     if "company" in facts and ("公司" in q or "你们是谁" in q):
         return facts["company"]["name"] + "，" + facts["company"]["business"], [
             "company"
         ]
     subject = "、".join(ids)
     if ctx.get("quantity"):
-        subject += f" {ctx['quantity']} 个"
-    if "P07" in facts and re.search("到货|能到|交期|周[一二三四五六日天]|发货", q):
-        return (
-            subject
-            + " 的交期需人工核实，请提供收货国家或地区、邮编和期望到货的具体日期。",
-            ids + ["P07"],
-        )
-    for pattern, key in [
-        ("样品", "P04"),
-        ("起订|最低|门槛", "P01"),
-        ("库存|价格|报价|多少钱", "P05"),
-        ("定制|logo", "P06"),
-        ("运费|运输", "P08"),
-    ]:
-        if re.search(pattern, q, re.I) and key in facts:
-            return facts[key]["content"], [key]
+        subject += f" {ctx['quantity']} {ctx.get('unit', '个')}"
+    if "P07" in facts and re.search(
+        "到货|能到|交期|送到|多久|几天|周[一二三四五六日天]|发货", q
+    ):
+        return subject + " 的交期需人工核实。" + facts["P07"]["content"], ids + ["P07"]
+    policies = [k for k, v in facts.items() if "title" in v]
+    if policies and (not ids or ctx.get("policy_topic") in policies):
+        selected = policies[:2]
+        return "\n".join(facts[k]["content"] for k in selected), selected
     if ids:
         return (
             "\n".join(
-                f"{k} {facts[k]['name']}（{facts[k]['spec']}），可选{'、'.join(facts[k]['colors'])}。{facts[k]['description']}"
+                f"{k} {facts[k]['name']}（{facts[k]['spec']}），可选{'、'.join(facts[k]['colors'])}。{facts[k]['description']} 材质：{facts[k]['material']}，常规工艺：{facts[k]['customization']}，包装：{facts[k]['packing']}。"
                 for k in ids
             ),
             ids,
