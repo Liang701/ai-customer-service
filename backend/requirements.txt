@@ -4,5 +4,5 @@ SQLAlchemy==2.0.30
 openai==2.54.0
 httpx==0.28.1
 pydantic==2.13.4
-python-dotenv>=1,<2
-pytest>=7,<10
+python-dotenv==1.2.4
+alembic==1.20.1

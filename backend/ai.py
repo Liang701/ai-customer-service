@@ -4,7 +4,7 @@ import os
 import re
 import time
 
-from openai import AsyncOpenAI, APIStatusError, APITimeoutError
+from openai import APIStatusError, APITimeoutError, AsyncOpenAI
 
 from .db import encode, query, tx
 
