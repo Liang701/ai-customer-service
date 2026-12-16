@@ -295,3 +295,122 @@ body {
 .console .chat nav.open {
   top: 66px;
 }
+
+.chat {
+  .chat-title,
+  .preview {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .preview {
+    color: #486561;
+  }
+  .actions,
+  .status {
+    flex: none;
+    white-space: nowrap;
+  }
+  .actions {
+    display: flex;
+  }
+  aside {
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  aside a {
+    color: #08786a;
+    font-size: 14px;
+  }
+  .case-id {
+    font-size: 13px;
+    color: #547470;
+  }
+  .summary-toggle,
+  .detail-mask {
+    display: none;
+  }
+  .queue {
+    padding: 24px 0 12px;
+  }
+  .queue-heading,
+  .filters,
+  .filter-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .queue-heading {
+    margin: 0 0 16px;
+    font-size: 17px;
+  }
+  .queue-heading small {
+    font-size: 13px;
+  }
+  .filters {
+    gap: 3px;
+    margin-top: 12px;
+  }
+  .filters button {
+    padding: 7px 8px;
+    font-size: 13px;
+    border-radius: 8px;
+    color: #415d59;
+    gap: 4px;
+  }
+  .filters button[aria-pressed='true'] {
+    background: #145851;
+    color: white;
+  }
+  .no-match {
+    font-size: 14px;
+    text-align: center;
+    padding-top: 24px;
+    color: #557773;
+  }
+  .filter-note {
+    background: #fff7e5;
+    color: #78511b;
+    padding: 8px 4%;
+    font-size: 13px;
+  }
+  .filter-note button {
+    color: #08786a;
+  }
+}
+@media (max-width: 960px) {
+  .chat .summary-toggle {
+    display: inline-flex;
+  }
+  .chat .detail-mask {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #1235;
+    z-index: 4;
+  }
+  .chat aside.expanded {
+    display: block;
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(85vw, 310px);
+    background: white;
+    z-index: 5;
+    padding: 24px;
+  }
+}
+@media (max-width: 600px) {
+  .console .chat .chat-title {
+    display: none;
+  }
+  .console .chat section header {
+    padding: 0 8px;
+  }
+  .console .chat .status {
+    font-size: 12px;
+  }
+  .chat .compose {
+    padding: 12px;
+    margin-bottom: 14px;
+  }
+}
