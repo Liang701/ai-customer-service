@@ -1,0 +1,31 @@
+{
+  "name": "qingyu",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "lint": "eslint src",
+    "format": "prettier --write src",
+    "test:e2e": "cd .. && python -m backend.browser_test"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.3.1",
+    "element-plus": "^2.9.5",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "eslint": "^9.39.4",
+    "eslint-plugin-vue": "^10.13.0",
+    "prettier": "^3.10.3",
+    "sass": "^1.86.0",
+    "typescript": "~5.8.2",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^6.2.0",
+    "vue-eslint-parser": "^10.5.1",
+    "vue-tsc": "^2.2.8"
+  }
+}

@@ -9,5 +9,8 @@ __pycache__/
 *.db*
 *.log
 *.tsbuildinfo
+.ruff_cache/
+test-results/
+playwright-report/
 .idea/
 .vscode/

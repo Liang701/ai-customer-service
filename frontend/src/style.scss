@@ -1,0 +1,281 @@
+:root {
+  --el-color-primary: #08786a;
+  --el-color-primary-light-3: #289586;
+  --line: #e3eae8;
+  font:
+    15px 'Microsoft YaHei',
+    sans-serif;
+  color: #1a3533;
+}
+* {
+  box-sizing: border-box;
+}
+main,
+header,
+footer,
+button,
+.compose {
+  display: flex;
+  align-items: center;
+}
+main {
+  height: 100dvh;
+  align-items: stretch;
+}
+nav,
+section,
+.login form {
+  display: flex;
+  flex-direction: column;
+}
+nav {
+  width: 264px;
+  padding: 0 18px;
+  background: #f3f7f6;
+  border-right: 1px solid var(--line);
+}
+header {
+  min-height: 76px;
+  gap: 12px;
+}
+strong {
+  font-size: 17px;
+}
+svg {
+  width: 19px;
+  flex: none;
+}
+.mark {
+  display: inline-grid;
+  place-items: center;
+  background: #08786a;
+  color: white;
+  padding: 8px;
+  border-radius: 12px;
+}
+nav > .el-button,
+.login .el-button {
+  height: 42px;
+  border-radius: 10px;
+}
+h5,
+small,
+.event,
+.welcome p {
+  color: #708380;
+  font-weight: 400;
+}
+h5 {
+  margin: 30px 8px 12px;
+}
+button,
+a {
+  font: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+  gap: 10px;
+  text-decoration: none;
+}
+a,
+.status,
+.active,
+.welcome span {
+  color: #08786a;
+}
+.list,
+.stream {
+  overflow: auto;
+  flex: 1;
+}
+.list button,
+.welcome button {
+  width: 100%;
+  text-align: left;
+  border-radius: 10px;
+  padding: 14px;
+}
+.list span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.list small {
+  display: block;
+  margin-top: 6px;
+}
+.list button:hover,
+.active,
+.welcome button:hover {
+  background: #deefeb;
+}
+footer {
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 20px 0;
+}
+section {
+  min-width: 0;
+  flex: 1;
+}
+section header {
+  border-bottom: 1px solid var(--line);
+  padding: 0 4%;
+}
+.actions {
+  margin-left: auto;
+}
+.stream {
+  padding: 26px max(5%, (100% - 780px)/2);
+}
+.welcome {
+  margin: clamp(12px, 10vh, 110px) auto 0;
+  max-width: 510px;
+}
+.welcome .mark {
+  padding: 13px;
+  border-radius: 16px;
+}
+.welcome svg {
+  width: 30px;
+}
+.welcome h1 {
+  margin-bottom: 8px;
+  font-size: 28px;
+}
+.welcome p {
+  line-height: 1.8;
+  margin: 8px 0 28px;
+}
+.welcome button {
+  border: 1px solid var(--line);
+  justify-content: space-between;
+  margin: 10px 0;
+  font-size: 14px;
+}
+article {
+  margin: 0 0 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+article div {
+  background: #f1f5f4;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 3px 15px 15px;
+  padding: 12px 17px;
+  max-width: 85%;
+}
+.mine {
+  align-items: flex-end;
+}
+.mine div {
+  background: #08786a;
+  color: white;
+  border-radius: 15px 3px 15px 15px;
+}
+.event {
+  align-items: center;
+  font-size: 12px;
+}
+.event div {
+  background: none;
+}
+.compose {
+  margin: 12px auto 28px;
+  border: 1px solid #cadbd8;
+  padding: 16px;
+  width: min(90%, 780px);
+  border-radius: 16px;
+  box-shadow: 0 5px 24px #15443e0a;
+  align-items: flex-end;
+}
+textarea {
+  font: inherit;
+  border: none;
+  resize: none;
+  outline: none;
+  flex: 1;
+  min-width: 0;
+  height: 65px;
+  background: white;
+}
+aside {
+  width: 220px;
+  border-left: 1px solid var(--line);
+  padding: 12px 22px;
+}
+aside p {
+  margin: 8px 0 28px;
+}
+.login {
+  background: #eff6f4;
+  align-items: center;
+  justify-content: center;
+}
+.login form {
+  background: white;
+  border-radius: 20px;
+  padding: 40px;
+  width: min(90%, 400px);
+  gap: 20px;
+  align-items: stretch;
+}
+.login .mark {
+  align-self: flex-start;
+}
+.login h2 {
+  margin: 0;
+}
+.login .el-input {
+  margin-top: 8px;
+  height: 40px;
+}
+.waiting {
+  color: #ac5915;
+}
+.mobile {
+  display: none;
+}
+@media (max-width: 960px) {
+  aside {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  nav {
+    display: none;
+  }
+  nav.open {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 3;
+  }
+  .veil {
+    position: fixed;
+    inset: 0;
+    background: #1235;
+    z-index: 2;
+  }
+  .mobile {
+    display: flex;
+  }
+  header {
+    gap: 6px;
+  }
+  strong {
+    font-size: 14px;
+  }
+  .actions .el-button {
+    padding: 6px;
+    margin: 2px;
+  }
+  .welcome {
+    margin-top: 14px;
+  }
+}
