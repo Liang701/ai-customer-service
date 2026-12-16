@@ -34,6 +34,15 @@ def mock(q: str, ctx: dict, ids: list[str], facts: dict) -> tuple[str, list[str]
         "到货|能到|交期|送到|多久|几天|周[一二三四五六日天]|发货", q
     ):
         return subject + " 的交期需人工核实。" + facts["P07"]["content"], ids + ["P07"]
+    if (
+        ids
+        and "P06" in facts
+        and re.search("工艺|定制|印刷|图案|logo|印字|印标", q, re.I)
+    ):
+        options = "；".join(
+            f"{sku} 的常规工艺为{facts[sku]['customization']}" for sku in ids
+        )
+        return options + "。" + facts["P06"]["content"], [*ids, "P06"]
     policies = [k for k, v in facts.items() if "title" in v]
     if policies and (not ids or ctx.get("policy_topic") in policies):
         selected = policies[:2]

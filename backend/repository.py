@@ -58,14 +58,35 @@ def append(
 
 def listing(owner: Identity) -> list[dict]:
     with tx() as db:
+        if owner is not Operator.ADMIN:
+            return [
+                view(r)
+                for r in rows(
+                    db, CHAT_SQL + "visitor=:o ORDER BY updated DESC", o=owner
+                )
+            ]
+
+        # Ignore status notices so taking over does not hide the unanswered question.
+        chats = rows(
+            db,
+            """
+            SELECT c.*,a.profile,m.role AS last_role,substr(m.content,1,48) AS preview
+            FROM conversations c JOIN agent_configs a ON a.id=c.agent_id
+            LEFT JOIN messages m ON m.id=(
+                SELECT id FROM messages WHERE conversation_id=c.id AND role!='system'
+                ORDER BY id DESC LIMIT 1
+            ) ORDER BY c.updated DESC""",
+        )
         return [
-            view(r)
-            for r in rows(
-                db,
-                CHAT_SQL + ":staff=1 OR visitor=:o ORDER BY updated DESC",
-                staff=owner is Operator.ADMIN,
-                o=owner if isinstance(owner, str) else None,
+            dict(
+                view(r),
+                preview=r["preview"],
+                needs_reply=(
+                    r["status"] == "WAITING_HUMAN"
+                    or (r["status"] == "HUMAN_ACTIVE" and r["last_role"] == "customer")
+                ),
             )
+            for r in chats
         ]
 
 
