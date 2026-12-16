@@ -1,15 +1,13 @@
 import json
 import os
 from contextlib import contextmanager
-from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from dotenv import load_dotenv
 from sqlalchemy import create_engine, event, text
 
-ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(ROOT / ".env")
+from .settings import ROOT
+
 engine = create_engine(
     "sqlite:///" + os.getenv("DB_PATH", str(ROOT / "backend/app.db"))
 )

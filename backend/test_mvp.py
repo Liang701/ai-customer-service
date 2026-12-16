@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, event
 
 from . import ai, db
 from .main import app
+from .providers import MockProvider
 
 
 @pytest.fixture()
@@ -84,7 +85,7 @@ def test_race(client, monkeypatch):
         await asyncio.to_thread(done.wait, 3)
         return "old", []
 
-    monkeypatch.setattr(ai, "generate", slow)
+    monkeypatch.setattr(MockProvider, "generate", slow)
     t = threading.Thread(target=send, args=(c, u, p, "350个"))
     t.start()
     assert entered.wait(3)
@@ -180,3 +181,68 @@ def test_gateway_failure_releases_conversation(client, monkeypatch):
         assert response.status_code == 500
         assert "private diagnostics" not in response.text
     assert send(c, u, p, "第二条", "2").is_success
+
+
+@pytest.mark.parametrize("scenario", ["empty", "timeout"])
+def test_retry_recovers(client, monkeypatch, scenario):
+    c, u, _, p = client
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "0.05")
+    monkeypatch.setenv("MOCK_SCENARIO", scenario + "_once")
+    assert send(c, u, p, "样品费").is_success
+    with db.tx() as conn:
+        assert db.query(
+            conn, "SELECT result FROM llm_call_logs ORDER BY attempt"
+        ).scalars().all() == [scenario, "success"]
+
+
+def test_compatible_json_and_invalid_reference(client, monkeypatch):
+    import json
+
+    import httpx
+    from openai import AsyncOpenAI
+
+    from . import providers
+
+    c, u, _, p = client
+    calls = []
+
+    def handler(request):
+        data = json.loads(request.content)
+        calls.append(data)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(
+                                {"answer": "未验证的承诺", "citations": ["P99"]}
+                            ),
+                        }
+                    }
+                ]
+            },
+        )
+
+    def factory(**options):
+        return AsyncOpenAI(
+            **options,
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        )
+
+    monkeypatch.setattr(providers, "AsyncOpenAI", factory)
+    for key, value in {
+        "LLM_PROVIDER": "openai",
+        "LLM_BASE_URL": "https://api.deepseek.com",
+        "LLM_MODEL": "deepseek-flash",
+        "LLM_API_KEY": "test-placeholder",
+    }.items():
+        monkeypatch.setenv(key, value)
+    assert send(c, u, p, "样品费").is_success
+    assert len(calls) == 1
+    assert calls[0]["response_format"] == {"type": "json_object"}
+    assert calls[0]["thinking"] == {"type": "disabled"}
+    reply = c.get(p + "/messages", headers=u).json()["messages"][-1]
+    assert reply["content"] == "该问题需要人工核实。"
+    assert reply["citations"] == []

@@ -117,7 +117,12 @@ def actor(request: Request, _=Depends(bearer), __=Depends(visitor_header)):
 
 @app.get("/health/live")
 async def health():
-    return {"ok": True, "provider": os.getenv("LLM_PROVIDER", "mock")}
+    provider = os.getenv("LLM_PROVIDER", "mock")
+    return {
+        "ok": True,
+        "provider": provider,
+        "model": os.getenv("LLM_MODEL", "") if provider == "openai" else "",
+    }
 
 
 @app.post(api + "/visitors", response_model=Token)

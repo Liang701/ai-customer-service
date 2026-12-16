@@ -9,6 +9,7 @@ from .contracts import Message
 from .db import encode, query, rows, tx
 from .domain import ConversationError, Identity, Operator, State, check_transition
 from .repository import append, get
+from .retrieval import retrieve
 
 AI, WAIT, HUMAN = State.AI, State.WAIT, State.HUMAN
 
@@ -87,7 +88,7 @@ async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
                 db, "SELECT key,content FROM knowledge_items WHERE active=1"
             )
         }
-        context, ids, evidence = ai.retrieve(
+        context, ids, evidence = retrieve(
             body.content, json.loads(row["context"]), facts
         )
         query(
