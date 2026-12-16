@@ -3,6 +3,8 @@ import os
 from contextlib import contextmanager
 from pathlib import Path
 
+from alembic import command
+from alembic.config import Config
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, event, text
 
@@ -38,15 +40,22 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def init():
+def migrate(target: str = "head") -> None:
+    config = Config(str(ROOT / "backend/alembic.ini"))
+    with tx(True) as db:
+        config.attributes["connection"] = db
+        command.upgrade(config, target)
+
+
+def init() -> None:
     with engine.connect() as db:
         db.exec_driver_sql("PRAGMA journal_mode=WAL")
+    migrate()
+    seed()
+
+
+def seed() -> None:
     with tx(True) as db:
-        for statement in (
-            Path(__file__).with_name("schema.sql").read_text("utf8").split(";")
-        ):
-            if statement.strip():
-                db.exec_driver_sql(statement)
         if query(db, "SELECT version FROM seed_history").first():
             return
         source = json.loads((ROOT / "data/data.json").read_text("utf8"))
@@ -67,4 +76,3 @@ def init():
         query(
             db, "INSERT INTO seed_history VALUES (:v)", v=source["dataset"]["version"]
         )
-        db.exec_driver_sql("PRAGMA user_version=1")
