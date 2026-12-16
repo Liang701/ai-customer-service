@@ -1,0 +1,123 @@
+import threading
+import asyncio
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event
+from . import db, ai
+from .main import app
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    engine = create_engine("sqlite:///" + str(tmp_path / "test.db"))
+    event.listen(engine, "connect", db.configure)
+    monkeypatch.setattr(db, "engine", engine)
+    monkeypatch.setenv("ADMIN_PASSWORD", "test-only")
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("MOCK_SCENARIO", "normal")
+    with TestClient(app, base_url="http://test/api/v1/") as c:
+        token = c.post("visitors").json()["token"]
+        user = {"X-Visitor-Token": token}
+        login = c.post(
+            "admin/login", json={"username": "admin", "password": "test-only"}
+        )
+        admin = {"Authorization": "Bearer " + login.json()["token"]}
+        cid = c.post("conversations", headers=user).json()["id"]
+        yield c, user, admin, "conversations/" + cid
+    engine.dispose()
+
+
+def send(c, u, p, q, i="1"):
+    return c.post(p + "/messages", headers=u, json={"content": q, "client_id": i})
+
+
+def test_flow(client):
+    c, u, a, p = client
+    q = "200 个带拉链的帆布袋有哪些颜色？"
+    for _ in range(2):
+        assert send(c, u, p, q).is_success
+    assert send(c, u, p, "改成 350 个，周五能到吗？", "2").is_success
+    r = c.get(p + "/messages", headers=u).json()
+    assert len(r["messages"]) == 4
+    assert "米色、深蓝色" in r["messages"][1]["content"]
+    assert "核实" in r["messages"][3]["content"]
+    ctx = r["conversation"]["context"]
+    assert ctx["quantity"] == 350 and ctx["product_skus"] == ["B203"]
+    send(c, u, p, "帮我转人工", "3")
+    assert (
+        c.get(p + "/messages", headers=a).json()["conversation"]["status"]
+        == "WAITING_HUMAN"
+    )
+    assert c.post("admin/" + p + "/takeover", headers=a).is_success
+    assert send(c, u, p, "能定制吗", "4").is_success
+    assert c.post(
+        "admin/" + p + "/reply",
+        headers=a,
+        json={"content": "请发图稿", "client_id": "5"},
+    ).is_success
+    assert c.get(p + "/messages", headers=u).json()["messages"][-1]["role"] == "human"
+    with db.tx() as conn:
+        assert db.query(conn, "SELECT count(*) FROM llm_call_logs").scalar() == 2
+    assert c.post("admin/" + p + "/resume", headers=a).is_success
+    send(c, u, p, "样品收费？", "6")
+    assert (
+        "80 美元" in c.get(p + "/messages", headers=u).json()["messages"][-1]["content"]
+    )
+
+
+def test_permissions(client):
+    c, u, a, p = client
+    other = {"X-Visitor-Token": c.post("visitors").json()["token"]}
+    assert c.get(p + "/messages", headers=other).status_code == 404
+    assert c.post("admin/" + p + "/resume", headers=u).status_code == 401
+
+
+def test_race(client, monkeypatch):
+    c, u, a, p = client
+    entered = threading.Event()
+    done = threading.Event()
+
+    async def slow(*args):
+        entered.set()
+        await asyncio.to_thread(done.wait, 3)
+        return "old", []
+
+    monkeypatch.setattr(ai, "generate", slow)
+    t = threading.Thread(target=send, args=(c, u, p, "350个"))
+    t.start()
+    assert entered.wait(3)
+    for op in ["takeover", "resume"]:
+        assert c.post("admin/" + p + "/" + op, headers=a).is_success
+    done.set()
+    t.join()
+    r = c.get(p + "/messages", headers=u).json()
+    assert not r["conversation"]["context"]
+    assert all(m["role"] != "ai" for m in r["messages"])
+
+
+@pytest.mark.parametrize("mode", ["timeout", "empty"])
+def test_failure(client, monkeypatch, mode):
+    c, u, a, p = client
+    monkeypatch.setenv("MOCK_SCENARIO", mode)
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "0.05")
+    send(c, u, p, "样品")
+    assert (
+        "不可用" in c.get(p + "/messages", headers=u).json()["messages"][-1]["content"]
+    )
+    with db.tx() as conn:
+        assert db.query(conn, "SELECT result FROM llm_call_logs").scalars().all() == [
+            mode,
+            mode,
+        ]
+    monkeypatch.setenv("MOCK_SCENARIO", "normal")
+    send(c, u, p, "样品", "2")
+    assert (
+        "80 美元" in c.get(p + "/messages", headers=u).json()["messages"][-1]["content"]
+    )
+
+
+def test_seed(client):
+    for _ in range(10):
+        db.init()
+    with db.tx() as conn:
+        assert db.query(conn, "SELECT count(*) FROM knowledge_items").scalar() == 37

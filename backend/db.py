@@ -1,0 +1,70 @@
+import json
+import os
+from contextlib import contextmanager
+from pathlib import Path
+
+from dotenv import load_dotenv
+from sqlalchemy import create_engine, event, text
+
+ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env")
+engine = create_engine(
+    "sqlite:///" + os.getenv("DB_PATH", str(ROOT / "backend/app.db"))
+)
+
+
+@event.listens_for(engine, "connect")
+def configure(conn, _):
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=5000")
+
+
+@contextmanager
+def tx(write=False):
+    with engine.begin() as db:
+        db.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
+        yield db
+
+
+def query(db, sql, **args):
+    return db.execute(text(sql), args)
+
+
+def rows(db, sql, **args):
+    return [dict(r) for r in query(db, sql, **args).mappings()]
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False)
+
+
+def init():
+    with engine.connect() as db:
+        db.exec_driver_sql("PRAGMA journal_mode=WAL")
+    with tx(True) as db:
+        for statement in (
+            Path(__file__).with_name("schema.sql").read_text("utf8").split(";")
+        ):
+            if statement.strip():
+                db.exec_driver_sql(statement)
+        if query(db, "SELECT version FROM seed_history").first():
+            return
+        source = json.loads((ROOT / "data/data.json").read_text("utf8"))
+        query(
+            db,
+            "INSERT INTO agent_configs(profile) VALUES (:p)",
+            p=encode(source["agent_profile"]),
+        )
+        for kind in ("company", "products", "policies", "faqs"):
+            for item in [source[kind]] if kind == "company" else source[kind]:
+                query(
+                    db,
+                    "INSERT INTO knowledge_items(key,kind,content) VALUES(:k,:t,:v)",
+                    k=item.get("sku") or item.get("id") or "company",
+                    t=kind,
+                    v=encode(item),
+                )
+        query(
+            db, "INSERT INTO seed_history VALUES (:v)", v=source["dataset"]["version"]
+        )
+        db.exec_driver_sql("PRAGMA user_version=1")
