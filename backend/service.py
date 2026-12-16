@@ -5,6 +5,7 @@ import re
 from sqlalchemy.engine import Connection
 
 from . import ai
+from .catalog import catalog
 from .contracts import Message
 from .db import encode, query, rows, tx
 from .domain import ConversationError, Identity, Operator, State, check_transition
@@ -72,22 +73,21 @@ async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
         if handoff:
             change(db, row, WAIT)
             return
-        history = rows(
+        records = catalog(db)
+        facts = {k: r["content"] for k, r in records.items() if r["status"] == "active"}
+        live = {k: records[k]["version"] for k in facts}
+        history = []
+        for prev in rows(
             db,
-            "SELECT role,content FROM messages WHERE conversation_id=:c ORDER BY id DESC LIMIT 12 OFFSET 1",
+            "SELECT role,content,evidence_versions FROM messages WHERE conversation_id=:c ORDER BY id DESC LIMIT 12 OFFSET 1",
             c=cid,
-        )[::-1]
-        profile = json.loads(
-            query(
-                db, "SELECT profile FROM agent_configs WHERE id=:i", i=row["agent_id"]
-            ).scalar_one()
-        )
-        facts = {
-            k: json.loads(v)
-            for k, v in query(
-                db, "SELECT key,content FROM knowledge_items WHERE active=1"
-            )
-        }
+        )[::-1]:
+            if prev["role"] == "ai":
+                snapshot = json.loads(prev["evidence_versions"] or "{}")
+                if not snapshot or any(live.get(k) != v for k, v in snapshot.items()):
+                    continue
+            history.append({"role": prev["role"], "content": prev["content"]})
+        profile = json.loads(row["profile"])
         context, ids, evidence = retrieve(
             body.content, json.loads(row["context"]), facts
         )
@@ -109,6 +109,7 @@ async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
                 ).scalar()
             )
 
+    snapshot = {key: live[key] for key in evidence}
     payload = dict(
         profile=profile,
         history=history,
@@ -138,4 +139,13 @@ async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
             **params,
         )
         if changed.rowcount:
-            append(db, cid, "ai", answer, refs=refs)
+            latest = catalog(db)
+            if any(
+                k not in latest
+                or latest[k]["status"] != "active"
+                or latest[k]["version"] != v
+                for k, v in snapshot.items()
+            ):
+                append(db, cid, "system", "资料刚刚更新，请重新提问以获取最新信息。")
+            else:
+                append(db, cid, "ai", answer, refs=refs, evidence=snapshot)

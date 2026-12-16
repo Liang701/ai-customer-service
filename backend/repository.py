@@ -7,11 +7,13 @@ from sqlalchemy.engine import Connection
 from .db import encode, query, rows, tx
 from .domain import ConversationError, Identity, Operator
 
+CHAT_SQL = "SELECT c.*, a.profile FROM conversations c JOIN agent_configs a ON a.id=c.agent_id WHERE "
+
 
 def get(db: Connection, cid: str, owner: Identity) -> dict:
     found = rows(
         db,
-        "SELECT * FROM conversations WHERE id=:c AND (:staff=1 OR visitor=:o)",
+        CHAT_SQL + "c.id=:c AND (:staff=1 OR visitor=:o)",
         c=cid,
         staff=owner is Operator.ADMIN,
         o=owner if isinstance(owner, str) else None,
@@ -25,6 +27,8 @@ def view(row: dict) -> dict:
     return {
         **{k: row[k] for k in ("id", "title", "status", "updated", "version")},
         "context": json.loads(row["context"]),
+        "agent_name": json.loads(row["profile"])["name"],
+        "agent_role": json.loads(row["profile"])["role"],
         "busy": bool(row["active_request_id"]),
     }
 
@@ -36,15 +40,17 @@ def append(
     content: str,
     client: str | None = None,
     refs: tuple | list = (),
+    evidence: dict | None = None,
 ) -> None:
     query(
         db,
-        "INSERT INTO messages(conversation_id,role,content,client_id,citations,created) VALUES(:c,:r,:m,:i,:f,:t)",
+        "INSERT INTO messages(conversation_id,role,content,client_id,citations,created,evidence_versions) VALUES(:c,:r,:m,:i,:f,:t,:e)",
         c=cid,
         r=role,
         m=content,
         i=client,
         f=encode(refs),
+        e=encode(evidence) if evidence is not None else None,
         t=time.time(),
     )
     query(db, "UPDATE conversations SET updated=:t WHERE id=:c", c=cid, t=time.time())
@@ -56,7 +62,7 @@ def listing(owner: Identity) -> list[dict]:
             view(r)
             for r in rows(
                 db,
-                "SELECT * FROM conversations WHERE :staff=1 OR visitor=:o ORDER BY updated DESC",
+                CHAT_SQL + ":staff=1 OR visitor=:o ORDER BY updated DESC",
                 staff=owner is Operator.ADMIN,
                 o=owner if isinstance(owner, str) else None,
             )

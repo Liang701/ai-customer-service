@@ -18,10 +18,20 @@ class ProviderError(Exception):
 
 
 def mock(q: str, ctx: dict, ids: list[str], facts: dict) -> tuple[str, list[str]]:
+    for key, item in facts.items():
+        if "answer" in item:
+            return item["answer"], [key, *item["references"]]
+    for key, item in facts.items():
+        if "title" in item and item["title"] in q:
+            return item["content"], [key]
+    if "company" in facts and ("公司" in q or "你们是谁" in q):
+        return facts["company"]["name"] + "，" + facts["company"]["business"], [
+            "company"
+        ]
     subject = "、".join(ids)
     if ctx.get("quantity"):
         subject += f" {ctx['quantity']} 个"
-    if re.search("到货|能到|交期|周[一二三四五六日天]|发货", q):
+    if "P07" in facts and re.search("到货|能到|交期|周[一二三四五六日天]|发货", q):
         return (
             subject
             + " 的交期需人工核实，请提供收货国家或地区、邮编和期望到货的具体日期。",
@@ -59,6 +69,9 @@ class MockProvider:
             await asyncio.sleep(60)
         if scenario == "empty":
             return "", []
+        if re.search("你是谁|你的名字|你叫什么", payload["question"]):
+            profile = payload["profile"]
+            return f"我是{profile['name']}，{profile['role']}。", []
         return mock(*(payload[k] for k in ("question", "context", "ids", "facts")))
 
 

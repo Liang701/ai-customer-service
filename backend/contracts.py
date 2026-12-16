@@ -30,6 +30,8 @@ class Conversation(BaseModel):
     version: int
     updated: float
     busy: bool
+    agent_name: str
+    agent_role: str
 
 
 class MessageView(BaseModel):

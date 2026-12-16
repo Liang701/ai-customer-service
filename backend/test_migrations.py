@@ -22,7 +22,7 @@ def test_empty_database_and_rollback(store):
     db.init()
     with db.tx(True) as conn:
         assert (
-            db.query(conn, "SELECT version_num FROM alembic_version").scalar() == "0002"
+            db.query(conn, "SELECT version_num FROM alembic_version").scalar() == "0003"
         )
         config = Config(str(db.ROOT / "backend/alembic.ini"))
         config.attributes["connection"] = conn
@@ -60,8 +60,13 @@ def test_adopt_legacy(store):
         assert db.query(
             conn, "SELECT active,version FROM knowledge_items WHERE key='P04'"
         ).one() == (0, 2)
+        from .catalog import catalog
+
+        items = catalog(conn)
+        assert items["Q09"]["status"] == "stale"
+        assert items["Q03"]["reference_versions"] == {"B202": 1, "B203": 1}
         assert (
-            db.query(conn, "SELECT version_num FROM alembic_version").scalar() == "0002"
+            db.query(conn, "SELECT version_num FROM alembic_version").scalar() == "0003"
         )
 
 

@@ -18,6 +18,7 @@ from . import service as s
 from .contracts import Ack, Conversation, Failure, History, Login, Message, Token
 from .db import init, query, tx
 from .domain import ConversationError, Operator
+from .management import router
 from .settings import ROOT
 
 sessions = {}
@@ -37,7 +38,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="青屿客服",
-    version="0.1.0",
+    version="0.2.0",
     docs_url=None,
     lifespan=lifespan,
     responses={k: {"model": Failure} for k in (401, 404, 409, 422, 500)},
@@ -231,3 +232,6 @@ async def transition(cid: str, action: Literal["takeover", "resume"], _=Depends(
             s.HUMAN if action == "takeover" else s.AI,
         )
     return {"ok": True}
+
+
+app.include_router(router, dependencies=[Depends(admin)])

@@ -246,3 +246,90 @@ def test_compatible_json_and_invalid_reference(client, monkeypatch):
     reply = c.get(p + "/messages", headers=u).json()["messages"][-1]
     assert reply["content"] == "该问题需要人工核实。"
     assert reply["citations"] == []
+
+
+def test_agent_version(client):
+    c, u, a, p = client
+    path = "admin/agent"
+    assert c.get(path, headers=u).status_code == 401
+    profile = c.get(path, headers=a).json()
+    profile["expected_version"] = profile.pop("version")
+    profile["name"] = "小青"
+    assert c.put(path, headers=a, json=profile).is_success
+    assert c.put(path, headers=a, json=profile).status_code == 409
+    assert (
+        c.get(p + "/messages", headers=u).json()["conversation"]["agent_name"] == "小屿"
+    )
+    new = c.post("conversations", headers=u).json()
+    assert new["agent_name"] == "小青" and "system_prompt" not in new
+    assert c.get("admin/knowledge", headers=a).json()["total"] == 37
+
+
+def edit_body(row):
+    return {
+        k: v for k, v in row.items() if k not in ("status", "version", "referenced_by")
+    } | {"expected_version": row["version"]}
+
+
+def test_stale_faq(client):
+    c, u, a, p = client
+    path = "admin/knowledge/"
+    faq = edit_body(c.get(path + "Q09", headers=a).json())
+    question = faq["content"]["question"]
+    send(c, u, p, question)
+    rule = edit_body(c.get(path + "P04", headers=a).json())
+    rule["content"]["content"] = "样品服务费按次收取 100 美元。"
+    assert c.put(path + "P04", headers=a, json=rule).is_success
+    assert c.put(path + "P04", headers=a, json=rule).status_code == 409
+    assert c.get(path + "Q09", headers=a).json()["status"] == "stale"
+    send(c, u, p, question, "2")
+    reply = c.get(p + "/messages", headers=u).json()["messages"][-1]
+    assert "100 美元" in reply["content"] and "80" not in reply["content"]
+    assert c.put(path + "Q09", headers=a, json=faq).status_code == 409
+    faq["content"]["answer"] = "一次申请 100 美元"
+    faq["reference_versions"] = {"P04": 2}
+    assert c.put(path + "Q09", headers=a, json=faq).json()["status"] == "active"
+    assert c.delete(path + "P04?expected_version=2", headers=a).json()[
+        "referenced_by"
+    ] == ["Q09"]
+    db.init()
+    assert c.get(path + "P04", headers=a).status_code == 404
+    assert c.get(path + "Q09", headers=a).json()["status"] == "stale"
+
+
+def test_product_lifecycle(client):
+    c, u, a, p = client
+    path = "admin/knowledge"
+    product = c.get(path + "/B203", headers=a).json()["content"]
+    product.update(sku="G501", name="香薰礼盒", colors=["琥珀色", "琥珀色"])
+    body = dict(content=product, key="G501", kind="products")
+    assert c.post(path, headers=u, json=body).status_code == 401
+    created = c.post(path, headers=a, json=body)
+    assert created.status_code == 201
+    assert c.post(path, headers=a, json=body).status_code == 409
+    assert c.get(path + "?q=香薰", headers=a).json()["total"] == 1
+    send(c, u, p, "香薰礼盒有哪些颜色")
+    assert (
+        "琥珀色" in c.get(p + "/messages", headers=u).json()["messages"][-1]["content"]
+    )
+    assert c.delete(path + "/G501?expected_version=1", headers=a).is_success
+    send(c, u, p, "G501", "2")
+    reply = c.get(p + "/messages", headers=u).json()["messages"][-1]
+    assert "琥珀色" not in reply["content"] and not reply["citations"]
+
+
+def test_edit_during_generation(client, monkeypatch):
+    c, u, a, p = client
+
+    async def edit(*args):
+        with db.tx(True) as conn:
+            db.query(
+                conn, "UPDATE knowledge_items SET version=version+1 WHERE key='P04'"
+            )
+        return "过期金额", ["P04"]
+
+    monkeypatch.setattr(MockProvider, "generate", edit)
+    send(c, u, p, "样品怎么收费？")
+    r = c.get(p + "/messages", headers=u).json()
+    assert not r["conversation"]["busy"]
+    assert "资料刚刚更新" in r["messages"][-1]["content"]

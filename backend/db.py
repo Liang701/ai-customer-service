@@ -71,6 +71,16 @@ def seed() -> None:
                     t=kind,
                     v=encode(item),
                 )
+        if "reference_versions" in {
+            r[1] for r in db.exec_driver_sql("PRAGMA table_info(knowledge_items)")
+        }:
+            for faq in source["faqs"]:
+                query(
+                    db,
+                    "UPDATE knowledge_items SET reference_versions=:versions WHERE key=:k",
+                    versions=encode({ref: 1 for ref in faq["references"]}),
+                    k=faq["id"],
+                )
         query(
             db, "INSERT INTO seed_history VALUES (:v)", v=source["dataset"]["version"]
         )
