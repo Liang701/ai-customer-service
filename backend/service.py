@@ -1,54 +1,20 @@
+import asyncio
 import json
 import re
-import time
-import uuid
-from fastapi import HTTPException
-from .db import tx, query, rows, encode
+
+from sqlalchemy.engine import Connection
+
 from . import ai
+from .contracts import Message
+from .db import encode, query, rows, tx
+from .domain import ConversationError, Identity, Operator, State, check_transition
+from .repository import append, get
 
-AI = "AI_ACTIVE"
-WAIT = "WAITING_HUMAN"
-HUMAN = "HUMAN_ACTIVE"
-
-
-def get(db, cid, owner):
-    found = rows(
-        db,
-        "SELECT * FROM conversations WHERE id=:c AND (:o IS NULL OR visitor=:o)",
-        c=cid,
-        o=owner,
-    )
-    if not found:
-        raise HTTPException(404, "会话不存在")
-    return found[0]
+AI, WAIT, HUMAN = State.AI, State.WAIT, State.HUMAN
 
 
-def view(row):
-    return {
-        **{k: row[k] for k in ("id", "title", "status", "updated", "version")},
-        "context": json.loads(row["context"]),
-        "busy": bool(row["active_request_id"]),
-    }
-
-
-def append(db, cid, role, content, client=None, refs=()):
-    query(
-        db,
-        "INSERT INTO messages(conversation_id,role,content,client_id,citations,created) VALUES(:c,:r,:m,:i,:f,:t)",
-        c=cid,
-        r=role,
-        m=content,
-        i=client,
-        f=encode(refs),
-        t=time.time(),
-    )
-    query(db, "UPDATE conversations SET updated=:t WHERE id=:c", c=cid, t=time.time())
-
-
-def change(db, row, target):
-    allowed = {WAIT: [AI], HUMAN: [AI, WAIT], AI: [HUMAN, WAIT]}
-    if row["status"] not in allowed[target]:
-        raise HTTPException(409, "会话状态已改变，请刷新")
+def change(db: Connection, row: dict, target: State) -> None:
+    check_transition(row["status"], target)
     query(
         db,
         "UPDATE conversations SET status=:s, version=version+1,active_request_id=NULL WHERE id=:c",
@@ -67,20 +33,23 @@ def change(db, row, target):
     )
 
 
-async def send(cid, owner, body):
-    rid = uuid.uuid4().hex
+async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
     with tx(True) as db:
         row = get(db, cid, owner)
-        if query(
+        prior = query(
             db,
-            "SELECT id FROM messages WHERE conversation_id=:c AND client_id=:i",
+            "SELECT role,content FROM messages WHERE conversation_id=:c AND client_id=:i",
             c=cid,
             i=body.client_id,
-        ).first():
+        ).first()
+        if prior:
+            role = "human" if owner is Operator.ADMIN else "customer"
+            if prior != (role, body.content):
+                raise ConversationError("MESSAGE_ID_CONFLICT", "消息编号已用于其他内容")
             return
-        if owner is None:
+        if owner is Operator.ADMIN:
             if row["status"] != HUMAN:
-                raise HTTPException(409, "请先接管会话")
+                raise ConversationError("STATE_CONFLICT", "请先接管会话")
             append(db, cid, "human", body.content, body.client_id)
             return
         handoff = re.search(
@@ -88,7 +57,7 @@ async def send(cid, owner, body):
             body.content,
         )
         if row["active_request_id"] and not handoff:
-            raise HTTPException(409, "上一条消息正在处理")
+            raise ConversationError("CHAT_BUSY", "上一条消息正在处理")
         append(db, cid, "customer", body.content, body.client_id)
         if row["title"] == "新会话":
             query(
@@ -147,7 +116,17 @@ async def send(cid, owner, body):
         facts=evidence,
         question=body.content,
     )
-    answer, refs = await ai.run(cid, rid, payload, valid)
+    try:
+        answer, refs = await ai.run(cid, rid, payload, valid)
+    except (Exception, asyncio.CancelledError):
+        # Release only this request, never a newer request after handoff.
+        with tx(True) as db:
+            query(
+                db,
+                "UPDATE conversations SET active_request_id=NULL WHERE " + guard,
+                **params,
+            )
+        raise
     with tx(True) as db:
         # The conditional update and assistant message must commit together.
         changed = query(
@@ -155,7 +134,7 @@ async def send(cid, owner, body):
             "UPDATE conversations SET version=version+1,context=:ctx,active_request_id=NULL WHERE "
             + guard,
             ctx=encode(context),
-            **params
+            **params,
         )
         if changed.rowcount:
             append(db, cid, "ai", answer, refs=refs)

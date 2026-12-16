@@ -1,9 +1,11 @@
-import threading
 import asyncio
+import threading
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
-from . import db, ai
+
+from . import ai, db
 from .main import app
 
 
@@ -121,3 +123,60 @@ def test_seed(client):
         db.init()
     with db.tx() as conn:
         assert db.query(conn, "SELECT count(*) FROM knowledge_items").scalar() == 37
+
+
+def test_trace_and_idempotency(client):
+    c, u, a, p = client
+    response = send(c, u, p, "样品")
+    assert response.is_success
+    conflict = send(c, u, p, "不同的问题")
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "MESSAGE_ID_CONFLICT"
+    assert conflict.json()["request_id"] == conflict.headers["X-Request-ID"]
+    with db.tx() as conn:
+        assert (
+            db.query(conn, "SELECT request_id FROM llm_call_logs").scalar_one()
+            == response.headers["X-Request-ID"]
+        )
+
+
+def test_contract_and_roles(client):
+    c, u, a, p = client
+    assert c.get(p + "/messages?after_id=-1", headers=u).status_code == 422
+    assert (
+        c.post(
+            p + "/messages",
+            headers=u,
+            json={"content": "test", "client_id": "1", "role": "human"},
+        ).status_code
+        == 422
+    )
+    assert (
+        c.post(
+            "admin/" + p + "/reply",
+            headers=a,
+            json={"content": "test", "client_id": "1"},
+        ).status_code
+        == 409
+    )
+    assert c.post("admin/logout", headers=a).is_success
+    assert c.get("conversations", headers=a).status_code == 401
+    spec = app.openapi()["paths"]["/api/v1/conversations/{cid}/messages"]["get"]
+    assert len(spec["security"]) == 2
+    assert spec["responses"]["200"]["content"]["application/json"]["schema"][
+        "$ref"
+    ].endswith("/History")
+
+
+def test_gateway_failure_releases_conversation(client, monkeypatch):
+    c, u, a, p = client
+
+    async def fail(*args):
+        raise RuntimeError("private diagnostics")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ai, "run", fail)
+        response = send(c, u, p, "第一条")
+        assert response.status_code == 500
+        assert "private diagnostics" not in response.text
+    assert send(c, u, p, "第二条", "2").is_success

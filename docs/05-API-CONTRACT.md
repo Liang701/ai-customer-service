@@ -1,6 +1,6 @@
 # HTTP 契约
 
-前缀 /api/v1。成功返回 JSON 资源，错误返回 detail 和 request_id。在线字段以 /docs 的 OpenAPI 为准。
+前缀 /api/v1。成功返回 JSON 资源，应用错误返回 code、detail 和 request_id。类型定义见 backend/contracts.py，在线字段以 /docs 的 OpenAPI 为准。
 
 |方法与路径|输入|输出|
 |---|---|---|
@@ -16,3 +16,19 @@
 |POST /admin/conversations/{id}/reply|content，client_id|ok|
 
 客服与访客共享读接口。冲突返回 409，参数错误 422。后续增加 /admin/agent GET、PUT，/admin/knowledge GET、POST 及按编号 PUT、DELETE，/admin/llm-logs GET。
+
+## 请求约束
+
+- 访客通过 X-Visitor-Token 传递凭证，客服使用 Authorization Bearer。共享读接口收到 Authorization 时优先验证客服身份，失败不降级。客服凭证有效期 8 小时，退出或进程重启后失效。
+- 会话返回 id、title、status、version、updated、busy、context。采购摘要含可选 product_skus、quantity 和 expected_delivery。增量接口只接受非负 64 位有符号整数 after_id，按 id 升序返回严格大于游标的消息。无新消息时也返回当前状态。
+- 发送时 content 去掉首尾空白后为 1–2000 字符，client_id 为 1–80 字符。禁止传 role。同会话、同编号、同角色及内容重试返回成功，不再调用模型。复用编号发送不同内容或更换角色返回 409。
+- 每个 HTTP 请求有独立 X-Request-ID。产生模型调用时，该值与 llm_call_logs.request_id 一致，重试共享标识。重复提交会有新 HTTP 标识，但不会新建模型记录。
+
+|状态|code|客户端处理|
+|---|---|---|
+|401|AUTH_REQUIRED|重新登录或创建访客凭证|
+|404|NOT_FOUND|移除不可访问会话并刷新列表|
+|409|CHAT_BUSY / STATE_CONFLICT|同步会话后再决定是否发送|
+|409|MESSAGE_ID_CONFLICT|检查请求内容，新消息换新编号|
+|422|INVALID_REQUEST|校验字段、长度和游标|
+|500|INTERNAL_ERROR|保留请求 ID，先检查消息是否已入库|

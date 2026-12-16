@@ -1,18 +1,21 @@
 import hashlib
-import json
 import os
 import secrets
 import time
 import uuid
 from contextlib import asynccontextmanager
+from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, ConfigDict
+from fastapi.security import APIKeyHeader, HTTPBearer
 
-from .db import init, tx, query, rows
+from . import repository as repo
 from . import service as s
+from .contracts import Ack, Conversation, Failure, History, Login, Message, Token
+from .db import init, query, tx
+from .domain import ConversationError, Operator
 
 sessions = {}
 
@@ -29,7 +32,12 @@ async def lifespan(app):
     sessions.clear()
 
 
-app = FastAPI(title="青屿客服", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="青屿客服",
+    version="0.1.0",
+    lifespan=lifespan,
+    responses={k: {"model": Failure} for k in (401, 404, 409, 422, 500)},
+)
 api = "/api/v1"
 
 
@@ -41,10 +49,23 @@ async def errors(request: Request, call_next):
         response = await call_next(request)
     except Exception:
         response = JSONResponse(
-            {"detail": "服务暂时不可用，请稍后重试", "request_id": rid}, 500
+            {
+                "code": "INTERNAL_ERROR",
+                "detail": "服务暂时不可用，请稍后重试",
+                "request_id": rid,
+            },
+            500,
         )
     response.headers["X-Request-ID"] = rid
     return response
+
+
+@app.exception_handler(ConversationError)
+async def business_error(request: Request, exc: ConversationError):
+    return JSONResponse(
+        {"code": exc.code, "detail": str(exc), "request_id": request.state.rid},
+        404 if exc.code == "NOT_FOUND" else 409,
+    )
 
 
 @app.exception_handler(HTTPException)
@@ -52,6 +73,9 @@ async def errors(request: Request, call_next):
 async def error(request, exc):
     return JSONResponse(
         {
+            "code": "AUTH_REQUIRED"
+            if getattr(exc, "status_code", None) == 401
+            else "INVALID_REQUEST",
             "detail": getattr(exc, "detail", "请求参数无效"),
             "request_id": request.state.rid,
         },
@@ -59,22 +83,15 @@ async def error(request, exc):
     )
 
 
-class Login(BaseModel):
-    username: str
-    password: str
-
-
-class Message(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-    content: str = Field(min_length=1, max_length=2000)
-    client_id: str = Field(min_length=1, max_length=80)
-
-
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def admin(request: Request):
+bearer = HTTPBearer(auto_error=False)
+visitor_header = APIKeyHeader(name="X-Visitor-Token", auto_error=False)
+
+
+def admin(request: Request, _=Depends(bearer)):
     token = request.headers.get("authorization", "")
     if (
         not token.startswith("Bearer ")
@@ -83,7 +100,7 @@ def admin(request: Request):
         raise HTTPException(401, "请登录客服端")
 
 
-def visitor(request: Request):
+def visitor(request: Request, _=Depends(visitor_header)):
     key = digest(request.headers.get("x-visitor-token", ""))
     with tx() as db:
         if not query(db, "SELECT 1 FROM visitors WHERE token_hash=:k", k=key).scalar():
@@ -91,10 +108,10 @@ def visitor(request: Request):
     return key
 
 
-def actor(request: Request):
+def actor(request: Request, _=Depends(bearer), __=Depends(visitor_header)):
     if request.headers.get("authorization"):
         admin(request)
-        return None
+        return Operator.ADMIN
     return visitor(request)
 
 
@@ -103,7 +120,7 @@ async def health():
     return {"ok": True, "provider": os.getenv("LLM_PROVIDER", "mock")}
 
 
-@app.post(api + "/visitors")
+@app.post(api + "/visitors", response_model=Token)
 async def register():
     token = secrets.token_urlsafe(32)
     with tx(True) as db:
@@ -111,7 +128,7 @@ async def register():
     return {"token": token}
 
 
-@app.post(api + "/admin/login")
+@app.post(api + "/admin/login", response_model=Token)
 async def login(body: Login):
     pwd = os.getenv("ADMIN_PASSWORD", "")
     if (
@@ -125,77 +142,68 @@ async def login(body: Login):
     return {"token": token}
 
 
-@app.post(api + "/admin/logout")
+@app.post(api + "/admin/logout", response_model=Ack)
 async def logout(request: Request, _=Depends(admin)):
     sessions.pop(digest(request.headers["authorization"][7:]), None)
     return {"ok": True}
 
 
-@app.get(api + "/conversations")
+@app.get(
+    api + "/conversations",
+    response_model=list[Conversation],
+    response_model_exclude_none=True,
+)
 async def listing(owner=Depends(actor)):
-    with tx() as db:
-        return [
-            s.view(r)
-            for r in rows(
-                db,
-                "SELECT * FROM conversations WHERE :o IS NULL OR visitor=:o ORDER BY updated DESC",
-                o=owner,
-            )
-        ]
+    return repo.listing(owner)
 
 
-@app.post(api + "/conversations")
+@app.post(
+    api + "/conversations",
+    response_model=Conversation,
+    response_model_exclude_none=True,
+)
 async def create(owner=Depends(visitor)):
-    cid = uuid.uuid4().hex
-    with tx(True) as db:
-        query(
-            db,
-            "INSERT INTO conversations(id,visitor,agent_id,updated) VALUES(:c,:o,(SELECT MAX(id) FROM agent_configs),:t)",
-            c=cid,
-            o=owner,
-            t=time.time(),
-        )
-        return s.view(s.get(db, cid, owner))
+    return repo.create(owner)
 
 
-@app.get(api + "/conversations/{cid}/messages")
-async def messages(cid: str, after_id: int = 0, owner=Depends(actor)):
-    with tx() as db:
-        conv = s.view(s.get(db, cid, owner))
-        msgs = rows(
-            db,
-            "SELECT id,role,content,citations,created FROM messages WHERE conversation_id=:c AND id>:i ORDER BY id",
-            c=cid,
-            i=after_id,
-        )
-        for m in msgs:
-            m["citations"] = json.loads(m["citations"])
-        return {"conversation": conv, "messages": msgs}
+@app.get(
+    api + "/conversations/{cid}/messages",
+    response_model=History,
+    response_model_exclude_none=True,
+)
+async def messages(
+    cid: str,
+    after_id: int = Query(0, ge=0, le=9223372036854775807),
+    owner=Depends(actor),
+):
+    return repo.messages(cid, after_id, owner)
 
 
-@app.post(api + "/conversations/{cid}/messages")
-async def chat(cid: str, body: Message, owner=Depends(visitor)):
-    await s.send(cid, owner, body)
+@app.post(api + "/conversations/{cid}/messages", response_model=Ack)
+async def chat(request: Request, cid: str, body: Message, owner=Depends(visitor)):
+    await s.send(cid, owner, body, request.state.rid)
     return {"ok": True}
 
 
-@app.post(api + "/admin/conversations/{cid}/reply")
-async def reply(cid: str, body: Message, _=Depends(admin)):
-    await s.send(cid, None, body)
+@app.post(api + "/admin/conversations/{cid}/reply", response_model=Ack)
+async def reply(request: Request, cid: str, body: Message, _=Depends(admin)):
+    await s.send(cid, Operator.ADMIN, body, request.state.rid)
     return {"ok": True}
 
 
-@app.post(api + "/conversations/{cid}/handoff")
+@app.post(api + "/conversations/{cid}/handoff", response_model=Ack)
 async def handoff(cid: str, owner=Depends(visitor)):
     with tx(True) as db:
-        s.change(db, s.get(db, cid, owner), s.WAIT)
+        s.change(db, repo.get(db, cid, owner), s.WAIT)
     return {"ok": True}
 
 
-@app.post(api + "/admin/conversations/{cid}/{action}")
-async def transition(cid: str, action: str, _=Depends(admin)):
-    if action not in ("takeover", "resume"):
-        raise HTTPException(404, "未知操作")
+@app.post(api + "/admin/conversations/{cid}/{action}", response_model=Ack)
+async def transition(cid: str, action: Literal["takeover", "resume"], _=Depends(admin)):
     with tx(True) as db:
-        s.change(db, s.get(db, cid, None), s.HUMAN if action == "takeover" else s.AI)
+        s.change(
+            db,
+            repo.get(db, cid, Operator.ADMIN),
+            s.HUMAN if action == "takeover" else s.AI,
+        )
     return {"ok": True}
