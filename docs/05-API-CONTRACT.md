@@ -15,7 +15,7 @@
 |POST /admin/conversations/{id}/takeover 或 resume|客服|ok|
 |POST /admin/conversations/{id}/reply|content，client_id|ok|
 
-客服与访客共享读接口。冲突返回 409，参数错误 422。后续增加 /admin/agent GET、PUT，/admin/knowledge GET、POST 及按编号 PUT、DELETE，/admin/llm-logs GET。
+客服与访客共享读接口。冲突返回 409，参数错误 422。已支持 [Agent 与业务资料接口](11-V0.2-DESIGN.md)，更新资料时请求体还需带 key 和 kind。会话增加 agent_name 和 agent_role。/admin/llm-logs GET 留待后续。
 
 ## 请求约束
 

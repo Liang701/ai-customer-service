@@ -1,6 +1,6 @@
 # 青屿 · 企业礼品采购客服
 
-V0.1.0 本地 MVP。客户在线选款、追问和申请人工，客服在工作台查看采购摘要、接管回复和恢复 AI。前端 Vue 3 + Element Plus，后端 FastAPI + SQLAlchemy Core + SQLite。支持离线 Mock 和 DeepSeek 兼容接口。
+V0.2.0 本地验收版。客户在线选款、追问和申请人工，客服在工作台查看采购摘要、接管回复和恢复 AI。前端 Vue 3 + Element Plus，后端 FastAPI + SQLAlchemy Core + SQLite。支持离线 Mock 和 DeepSeek 兼容接口。
 
 ## 本地启动
 
@@ -45,6 +45,6 @@ npm.cmd run build --prefix frontend
 
 ## 交付范围
 
-原型只支持单 Worker，客服凭证存于进程内。当前检索使用商品属性和规则，未实现完整 FAQ 检索、知识编辑、Agent 管理及客服端日志查看。Docker 和公网部署留待后续版本。
+原型只支持单 Worker，客服凭证存于进程内。客服可在 [Agent 配置](http://localhost:5173/admin/agent) 修改新会话身份，在 [业务资料](http://localhost:5173/admin/knowledge) 维护四类资料。当前支持商品属性、规则和 FAQ 原问题匹配。模糊召回、日志管理页面尚未完成。Docker 和公网部署留待后续版本。
 
 [产品需求](docs/01-PRD.md) · [角色权限](docs/02-PAGES-AND-RBAC.md) · [系统架构](docs/03-ARCHITECTURE.md) · [接口契约](docs/05-API-CONTRACT.md) · [AI 设计](docs/06-AI-DESIGN.md) · [异常处理](docs/07-RELIABILITY.md) · [测试记录](docs/08-TEST-PLAN.md) · [迭代计划](docs/09-ROADMAP.md) · [工程约定](docs/10-CODING-STANDARDS.md)

@@ -23,7 +23,7 @@ erDiagram
 
 ## 存储边界
 
-七张业务表之外，Alembic 独立维护 alembic_version。JSON 字段以 TEXT 存储，created 和 updated 为 Unix 秒。messages.citations 当前保存知识编号数组，尚未保存引用版本。后续若要追溯历史内容，需要在知识编辑功能上线前补充版本快照。llm_call_logs.result 表示单次模型调用结果，成功返回仍可能因人工接管而未投递。
+七张业务表之外，Alembic 独立维护 alembic_version。JSON 字段以 TEXT 存储，created 和 updated 为 Unix 秒。messages.citations 保存知识编号数组。0003 增加 messages.evidence_versions，记录本轮送入模型的资料编号与版本；旧消息为空。knowledge_items 增加 deleted_at 和 reference_versions，分别用于软删除和 FAQ 引用版本核对。回退 0003 会丢失这些新增字段，应先备份。llm_call_logs.result 表示单次模型调用结果，成功返回仍可能因人工接管而未投递。
 
 ## 迁移操作
 
