@@ -127,3 +127,21 @@ test('商品新增、搜索、停用、启用和删除', async ({ page }) => {
   }
   await expect(page.getByText('没有匹配的资料')).toBeVisible()
 })
+
+test('比较商品后选择后者并保留采购信息', async ({ browser, page, baseURL }) => {
+  await page.goto('/chat')
+  const box = page.locator('textarea')
+  await box.fill('C102 和 C101 对比')
+  await box.press('Enter')
+  await expect(page.locator('article').last()).toContainText('C101 · v1')
+  await box.fill('后者需要印 Logo，白色，采购 350 个')
+  await box.press('Enter')
+  await expect(box).toBeEnabled()
+  const agent = await browser.newPage({ baseURL })
+  await agent.goto('/admin/login')
+  await agent.locator('input[type=password]').fill('test-only')
+  await agent.getByRole('button', { name: '登录工作台' }).click()
+  for (const text of ['C101', '350 个', '白色', 'LOGO'])
+    await expect(agent.locator('aside')).toContainText(text)
+  await agent.close()
+})

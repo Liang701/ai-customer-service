@@ -87,10 +87,14 @@ def messages(cid: str, after_id: int, owner: Identity) -> dict:
         conv = view(get(db, cid, owner))
         msgs = rows(
             db,
-            "SELECT id,role,content,citations,created FROM messages WHERE conversation_id=:c AND id>:i ORDER BY id",
+            "SELECT id,role,content,citations,evidence_versions,created FROM messages WHERE conversation_id=:c AND id>:i ORDER BY id",
             c=cid,
             i=after_id,
         )
         for m in msgs:
             m["citations"] = json.loads(m["citations"])
+            snapshot = json.loads(m.pop("evidence_versions") or "{}")
+            m["citation_versions"] = {
+                k: snapshot[k] for k in m["citations"] if k in snapshot
+            }
         return {"conversation": conv, "messages": msgs}

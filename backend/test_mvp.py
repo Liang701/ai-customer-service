@@ -333,3 +333,62 @@ def test_edit_during_generation(client, monkeypatch):
     r = c.get(p + "/messages", headers=u).json()
     assert not r["conversation"]["busy"]
     assert "资料刚刚更新" in r["messages"][-1]["content"]
+
+
+def test_compare_and_follow_up(client):
+    c, u, a, p = client
+    send(c, u, p, "对比 C102 和 C101")
+    first = c.get(p + "/messages", headers=u).json()["messages"][-1]
+    assert first["citation_versions"] == {"C101": 1, "C102": 1}
+    assert "350 mL" in first["content"] and "500 mL" in first["content"]
+    send(c, u, p, "第二款要白色，采购 240 个，需要印 Logo", "2")
+    ctx = c.get(p + "/messages", headers=a).json()["conversation"]["context"]
+    assert ctx["product_skus"] == ["C101"]
+    assert (ctx["quantity"], ctx["color"], ctx["customization"]) == (
+        240,
+        "白色",
+        "LOGO",
+    )
+    send(c, u, p, "改成 360 个，周五能到吗？", "3")
+    ctx = c.get(p + "/messages", headers=a).json()["conversation"]["context"]
+    assert ctx["quantity"] == 360 and ctx["color"] == "白色"
+    send(c, u, p, "另一个订单想看 B203", "4")
+    ctx = c.get(p + "/messages", headers=a).json()["conversation"]["context"]
+    assert ctx == {"product_skus": ["B203"]}
+
+
+def test_model_commitment_rejected(client, monkeypatch):
+    c, u, _, p = client
+
+    async def unsafe(*args):
+        return "保证周五到货", ["P07"]
+
+    monkeypatch.setattr(MockProvider, "generate", unsafe)
+    send(c, u, p, "周五能到吗？")
+    assert (
+        c.get(p + "/messages", headers=u).json()["messages"][-1]["content"]
+        == "该问题需要人工核实。"
+    )
+
+
+def test_fee_followup_after_product_selection(client):
+    c, u, _, p = client
+    for i, q in enumerate(
+        [
+            "适合冷饮能看刻度的水杯",
+            "两款样品一起申请怎么收费？",
+            "如果分开申请呢？",
+            "商品货值 1100 美元，加上 150 美元运费，够起订吗？",
+        ]
+    ):
+        assert send(c, u, p, q, str(i)).is_success
+    answers = [
+        m
+        for m in c.get(p + "/messages", headers=u).json()["messages"]
+        if m["role"] == "ai"
+    ]
+    assert "C103" in answers[0]["citations"]
+    for reply in answers[1:3]:
+        assert "P04" in reply["citations"]
+        assert "80 美元" in reply["content"]
+    assert "P01" in answers[3]["citations"] and "P04" not in answers[3]["citations"]

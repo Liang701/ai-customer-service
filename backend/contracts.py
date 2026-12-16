@@ -19,6 +19,9 @@ class Message(BaseModel):
 class Purchase(BaseModel):
     product_skus: list[str] | None = None
     quantity: int | None = None
+    unit: str | None = None
+    color: str | None = None
+    customization: str | None = None
     expected_delivery: str | None = None
 
 
@@ -39,6 +42,7 @@ class MessageView(BaseModel):
     role: Literal["customer", "human", "ai", "system"]
     content: str
     citations: list[str]
+    citation_versions: dict[str, int]
     created: float
 
 

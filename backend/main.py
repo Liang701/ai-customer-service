@@ -38,7 +38,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="青屿客服",
-    version="0.2.0",
+    version="0.3.0",
     docs_url=None,
     lifespan=lifespan,
     responses={k: {"model": Failure} for k in (401, 404, 409, 422, 500)},
