@@ -15,9 +15,21 @@ async function signIn() {
       ).token,
     )
     const next = new URLSearchParams(location.search).get('next')
-    location.replace(
-      next && /^\/admin\/(agent|knowledge|calls)$/.test(next) ? next : '/admin/conversations',
-    )
+    let target = '/admin/conversations'
+    if (next) {
+      try {
+        const url = new URL(next, location.origin)
+        if (
+          url.origin === location.origin &&
+          url.pathname.startsWith('/admin/') &&
+          url.pathname !== '/admin/login'
+        )
+          target = url.pathname + url.search
+      } catch {
+        // Ignore malformed next targets and use the default page.
+      }
+    }
+    location.replace(target)
   } catch (e) {
     warn(e)
   }

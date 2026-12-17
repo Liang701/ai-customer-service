@@ -24,6 +24,8 @@ class Record(BaseModel):
 class Agent(Record):
     name: Text = Field(max_length=40)
     role: Text = Field(max_length=100)
+    welcome: str = Field(default="", max_length=160)
+    reply_prefix: str = Field(default="", max_length=40)
     system_prompt: Text
     reply_rules: list[Text] = Field(max_length=30)
 

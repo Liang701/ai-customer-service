@@ -7,8 +7,19 @@ import {
   SwitchButton,
   Monitor,
 } from '@element-plus/icons-vue'
+import { ref, onMounted } from 'vue'
 import { api, save } from '../api'
 import '../console.scss'
+const environment = ref('')
+onMounted(async () => {
+  try {
+    const info = await (await fetch('/health/live')).json()
+    environment.value =
+      'v' + info.version + ' · ' + (info.provider === 'mock' ? '本地 Mock' : info.model)
+  } catch {
+    environment.value = '服务未连接'
+  }
+})
 async function logout() {
   try {
     await api('admin/logout', {})
@@ -27,6 +38,7 @@ async function logout() {
       <RouterLink to="/admin/knowledge"><Collection />业务资料</RouterLink>
       <RouterLink to="/admin/agent"><Setting />Agent 配置</RouterLink>
       <RouterLink to="/admin/calls"><Monitor />模型诊断</RouterLink>
+      <small class="env">{{ environment }}</small>
       <button aria-label="退出登录" @click="logout"><SwitchButton /><span>退出</span></button>
     </div>
     <RouterView />

@@ -17,3 +17,25 @@
 ## 并发实验
 
 执行 `python -m pytest backend/test_mvp.py -k test_race -q`。用事件阻塞 Mock，待模型进入后接管并恢复，再释放旧请求。若只判断 AI 状态，已恢复的会话会误收旧回答。实测条件更新匹配零行，旧采购摘要与回复均未写入，模型结果成功，处理动作 discarded。
+
+## 两类异常的恢复日志样例
+
+以下摘自隔离临时库的自动化复现，设置 `MOCK_SCENARIO=timeout`/`empty`，并把单次等待缩短为 0.05 秒以便快速运行；生产环境默认单次 8 秒、总预算 18 秒、最多尝试两次。日志只包含内部请求标识、次数、耗时、结果和处理动作，不包含客户原文或密钥。
+
+超时：两次尝试均记为 `timeout`，第一次标记 `retry`，最终降级为 `fallback`；恢复为正常 Mock 后，同一会话的下一条请求记录为 `success/sent`。
+
+| request_id（截断） | attempt | duration_ms | result | outcome |
+|---|---:|---:|---|---|
+| 87e05aae0950 | 1 | 46 | timeout | retry |
+| 87e05aae0950 | 2 | 63 | timeout | fallback |
+| 9009e788743e | 1 | 14 | success | sent |
+
+空响应：Mock 调用成功返回但内容为空，网关记录为 `empty` 并执行一次有限重试；恢复后下一条请求正常回答。
+
+| request_id（截断） | attempt | duration_ms | result | outcome |
+|---|---:|---:|---|---|
+| 5ca3cafeb9a1 | 1 | 0 | empty | retry |
+| 5ca3cafeb9a1 | 2 | 0 | empty | fallback |
+| ea3d4f83961a | 1 | 0 | success | sent |
+
+两类异常都不会写入失败请求的增量采购变更；客户收到简短的暂不可用提示，之后可以继续对话。客服可在「模型诊断」按请求编号查看每次尝试及最终写回动作。

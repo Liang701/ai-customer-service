@@ -6,7 +6,7 @@ from .lexical import bm25, document, normalize, terms
 
 INTENTS = {
     "P01": "起订|门槛|最低|货值|满额|最少买|合并计算",
-    "P02": "装箱|拆箱|零散|整箱|一箱|包装",
+    "P02": r"装箱|拆箱|零散|整箱|(?<![0-9])1\s*箱|一箱|包装",
     "P03": "样品.*(?:资料|信息|提供|流程|怎么申请)|申请样品|寄样",
     "P04": "样品|样费|样价|打样|服务费",
     "P05": "报价|价格|单价|多少钱|库存|现货|有货|能发",
@@ -30,8 +30,57 @@ GROUPS = (
     ("收纳袋", "收纳袋"),
 )
 SKU = re.compile(r"(?<![a-z0-9_-])[a-z]+[-_]?\d{3,}(?![a-z0-9_-])")
-UNITS = re.compile(r"(?<![a-z0-9_-])(\d{1,7})\s*(个|件|本|套|只|支|份)")
+UNITS = re.compile(r"(?<![a-z0-9_-])(\d{1,7})\s*(个|件|本|套|只|支|份|箱)")
 DELIVERY = re.compile(r"(?:下|本)?周[一二三四五六日天]|\d{1,2}月\d{1,2}[号日]")
+CN_DIGITS = {
+    "零": 0,
+    "一": 1,
+    "二": 2,
+    "两": 2,
+    "三": 3,
+    "四": 4,
+    "五": 5,
+    "六": 6,
+    "七": 7,
+    "八": 8,
+    "九": 9,
+}
+CN_UNITS = {"十": 10, "百": 100, "千": 1000}
+CN_BOX = re.compile(r"(?<![第这那哪每])([零一二两三四五六七八九十百千]{1,8})\s*箱")
+PER_BOX = re.compile(r"每\s*[0-9零一二两三四五六七八九十百千]*\s*箱")
+ONE_BOX = re.compile(r"(?<![0-9第])(?:一|1)\s*箱")
+BOX_QUESTION = re.compile(
+    r"[?？]|吗|多少|几个|几件|怎么|如何|是否|能否|可不可以|能不能|是不是|必须"
+)
+
+
+def chinese_number(text: str) -> int:
+    total = 0
+    current = 0
+    for char in text:
+        if char in CN_DIGITS:
+            current = CN_DIGITS[char]
+        else:
+            total += (current or 1) * CN_UNITS[char]
+            current = 0
+    return total + current
+
+
+def normalize_box_quantities(q: str) -> str:
+    """Normalize Chinese box counts to digits so downstream parsing is shared."""
+
+    def replace(match: re.Match) -> str:
+        return f" {chinese_number(match[1])}箱"
+
+    return CN_BOX.sub(replace, q)
+
+
+def packing_guard(q: str, ids: list[str]) -> bool:
+    if re.search(r"装箱|至少买", q) or PER_BOX.search(q):
+        return True
+    if ONE_BOX.search(q):
+        return not ids or bool(BOX_QUESTION.search(q))
+    return False
 
 
 def product_ids(q: str, previous: list[str], products: dict, scores: dict) -> list[str]:
@@ -137,7 +186,7 @@ def retrieve(question: str, context: dict, facts: dict) -> tuple[dict, list[str]
     if ids or previous or "product_skus" in ctx:
         ctx["product_skus"] = ids
     quantity = UNITS.search(q)
-    if quantity and not re.search(r"一箱|每箱|装箱|至少买", q):
+    if quantity and not packing_guard(q, ids):
         ctx["quantity"] = int(quantity[1])
         ctx["unit"] = quantity[2]
     if ids:

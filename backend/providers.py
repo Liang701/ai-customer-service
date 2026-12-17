@@ -70,6 +70,8 @@ class MockProvider:
             await asyncio.sleep(60)
         if scenario == "empty":
             return "", []
+        if payload.get("dialog_reply"):
+            return payload["dialog_reply"], []
         if re.search("你是谁|你的名字|你叫什么", payload["question"]):
             profile = payload["profile"]
             return f"我是{profile['name']}，{profile['role']}。", []

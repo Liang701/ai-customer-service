@@ -8,24 +8,30 @@ type Profile = {
   version: number
   name: string
   role: string
+  welcome: string
+  reply_prefix: string
   system_prompt: string
   reply_rules: string[]
 }
 const form = ref<Profile>(),
   initial = ref(''),
-  busy = ref(false)
+  busy = ref(false),
+  loading = ref(false)
 const dirty = computed(() => !!form.value && JSON.stringify(form.value) !== initial.value)
-const leave = useUnsaved(dirty)
+useUnsaved(dirty)
 function apply(profile: Profile) {
   form.value = profile
   initial.value = JSON.stringify(profile)
 }
 async function load() {
-  if (!leave()) return
+  if (loading.value) return
+  loading.value = true
   try {
     apply(await api<Profile>('admin/agent'))
   } catch (e) {
     warn(e)
+  } finally {
+    loading.value = false
   }
 }
 onMounted(load)
@@ -46,6 +52,19 @@ async function save() {
     busy.value = false
   }
 }
+async function resetToSeed() {
+  if (!window.confirm('恢复项目初始化配置？当前配置会保留为历史版本。')) return
+  if (busy.value || loading.value) return
+  busy.value = true
+  try {
+    apply(await api<Profile>('admin/agent/reset', {}))
+    ElMessage.success('已恢复项目初始化配置')
+  } catch (e) {
+    warn(e)
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 <template>
   <div class="manage">
@@ -55,9 +74,15 @@ async function save() {
         <p>设置 AI 客服的身份、服务范围和回复方式。</p>
       </div>
       <div>
-        <el-button @click="load">重新加载</el-button
+        <el-button :loading="loading" :disabled="busy" @click="load">重新加载</el-button
+        ><el-button :loading="busy" :disabled="loading" @click="resetToSeed"
+          >恢复初始配置</el-button
         ><el-button :disabled="!dirty" @click="apply(JSON.parse(initial))">撤销修改</el-button
-        ><el-button type="primary" :loading="busy" :disabled="!dirty" @click="save"
+        ><el-button
+          type="primary"
+          :loading="busy"
+          :disabled="!dirty || loading"
+          @click="save"
           >保存为新版本</el-button
         >
       </div>
@@ -72,6 +97,15 @@ async function save() {
           ><label>客服角色<el-input v-model="form.role" maxlength="100" /></label>
         </div>
         <label
+          >首次欢迎语<el-input
+            v-model="form.welcome"
+            maxlength="160"
+            placeholder="留空使用默认欢迎语"
+        /></label>
+        <label
+          >回复前缀<el-input v-model="form.reply_prefix" maxlength="40" placeholder="例如：你好，"
+        /></label>
+        <label
           >系统提示词<el-input
             v-model="form.system_prompt"
             type="textarea"
@@ -81,8 +115,7 @@ async function save() {
         /></label>
         <h3>回复规则</h3>
         <div v-for="(_, i) in form.reply_rules" :key="i" class="rule">
-          <b>{{ i + 1 }}</b
-          ><el-input
+          <b>{{ i + 1 }}</b><el-input
             v-model="form.reply_rules[i]"
             type="textarea"
             autosize
@@ -110,6 +143,11 @@ async function save() {
           <UserFilled /><strong>{{ form.name }}</strong>
           <p>{{ form.role }}</p>
         </div>
+        <p>{{ form.welcome || '您好，我是' + form.name }}</p>
+        <p>前缀示例 · {{ form.reply_prefix }}请问需要什么商品？</p>
+        <p class="ref">
+          Mock 使用固定模板，支持欢迎语、前缀和部分问候规则。自定义语义和风格请用真实模型验收。
+        </p>
         <p>保存后仅对新会话生效。进行中的会话保留原来的身份与规则。</p>
         <p>修改配置不会改变商品、规则或常见问答。预览不调用模型。</p>
       </div>

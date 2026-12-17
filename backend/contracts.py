@@ -25,6 +25,28 @@ class Purchase(BaseModel):
     expected_delivery: str | None = None
 
 
+class Line(BaseModel):
+    sku: str
+    color: str | None = None
+    quantity: int
+    unit: str
+    source: int
+    calculation: str
+    confirmation: int | None = None
+    color_source: int | None = None
+
+
+class Change(BaseModel):
+    sku: str
+    quantity: int
+    unit: str
+    color: str | None = None
+    action: str = "待确认"
+    source: int
+    confirmation: int | None = None
+    choices: list[str] = Field(default_factory=list)
+
+
 class Conversation(BaseModel):
     id: str
     title: str
@@ -32,6 +54,14 @@ class Conversation(BaseModel):
     context: Purchase
     version: int
     updated: float
+    welcome: str = ""
+    agent_version: int
+    customer_deleted_at: float | None = None
+    sources: dict[str, int] | None = None
+    items: list[Line] | None = None
+    totals: dict[str, int] | None = None
+    change: Change | None = None
+    clarification: str | None = None
     busy: bool
     needs_reply: bool | None = None
     preview: str | None = None

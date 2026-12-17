@@ -25,7 +25,11 @@ const prompts = [
   <div class="stream" aria-live="polite" ref="scroll">
     <div v-if="!messages.length" class="welcome">
       <i class="mark"><Present /></i>
-      <h1>{{ admin ? '等待客户咨询' : '您好，我是' + (current?.agent_name || '…') }}</h1>
+      <h1>
+        {{
+          admin ? '等待客户咨询' : current?.welcome || '您好，我是' + (current?.agent_name || '…')
+        }}
+      </h1>
       <p>
         {{
           admin
@@ -42,6 +46,8 @@ const prompts = [
     <article
       v-for="m in messages"
       :key="m.id"
+      :id="'msg-' + m.id"
+      :data-role="m.role"
       :class="{ mine: m.role === (admin ? 'human' : 'customer'), event: m.role === 'system' }"
     >
       <small v-if="m.role !== 'system'"

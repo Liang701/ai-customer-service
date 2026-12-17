@@ -41,7 +41,11 @@ class Report(BaseModel):
 async def configure(cid: str, body: Simulation) -> Simulation:
     with tx(True) as db:
         chat = get(db, cid, Operator.ADMIN)
-        if body.scenario and (chat["status"] != State.AI or chat["active_request_id"]):
+        if (
+            chat["customer_deleted_at"]
+            or body.scenario
+            and (chat["status"] != State.AI or chat["active_request_id"])
+        ):
             raise ConversationError("STATE_CONFLICT", "请在 AI 空闲时设置模拟")
         query(
             db,
@@ -91,3 +95,30 @@ async def calls(
             **args,
         )
     return Report(items=items, total=total, scenario=scenario, expires=expires)
+
+
+@router.get("/usage")
+async def usage() -> dict:
+    with tx() as db:
+        calls = query(
+            db,
+            "SELECT count(*) FROM llm_call_logs WHERE created >= :t",
+            t=time.time() - 86400,
+        ).scalar_one()
+        failures = query(
+            db,
+            "SELECT count(*) FROM llm_call_logs WHERE created >= :t AND result!='success'",
+            t=time.time() - 86400,
+        ).scalar_one()
+        conversations = query(
+            db,
+            "SELECT count(DISTINCT conversation_id) FROM llm_call_logs WHERE created >= :t",
+            t=time.time() - 86400,
+        ).scalar_one()
+    return {
+        "window": "24h",
+        "calls": calls,
+        "failures": failures,
+        "conversations": conversations,
+        "daily_limit": 100,
+    }

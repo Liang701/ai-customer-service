@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from . import catalog as k
 from .db import encode, query, tx
+from .settings import ROOT
 
 router = APIRouter(prefix="/api/v1/admin", tags=["客服配置与业务资料"])
 
@@ -31,6 +32,21 @@ def update_agent(body: k.AgentEdit):
             db, "INSERT INTO agent_configs(profile) VALUES(:v)", v=encode(profile)
         ).lastrowid
         return dict(version=version, **profile)
+
+
+@router.post("/agent/reset", response_model=k.AgentView)
+def reset_agent():
+    """Restore the checked-in seed profile as a new auditable version."""
+    source = json.loads((ROOT / "data/data.json").read_text("utf8"))["agent_profile"]
+    source.setdefault("welcome", "")
+    source.setdefault("reply_prefix", "")
+    with tx(True) as db:
+        version = query(
+            db,
+            "INSERT INTO agent_configs(profile) VALUES(:v)",
+            v=encode(source),
+        ).lastrowid
+    return dict(version=version, **source)
 
 
 @router.get("/knowledge", response_model=k.Page)

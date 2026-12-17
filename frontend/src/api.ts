@@ -22,11 +22,27 @@ export async function api<T = unknown>(
   })
   if (response.status === 401 && token()) {
     save('')
-    location.replace(admin ? '/admin/login' : '/chat')
+    location.replace(
+      admin
+        ? '/admin/login?next=' + encodeURIComponent(location.pathname + location.search)
+        : '/chat',
+    )
   }
-  const result = await response.json()
-  if (!response.ok) throw new ApiError(result.detail || '服务暂不可用', response.status)
-  return result
+  const text = await response.text()
+  let result: { detail?: string } | null = null
+  try {
+    result = text ? JSON.parse(text) : null
+  } catch {
+    result = null
+  }
+  if (!response.ok) {
+    throw new ApiError(
+      result?.detail || (response.status === 401 ? '登录已失效，请重新登录' : '服务暂时不可用'),
+      response.status,
+    )
+  }
+  if (result === null) throw new ApiError('服务返回格式异常', response.status)
+  return result as T
 }
 
 export class ApiError extends Error {

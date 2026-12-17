@@ -3,6 +3,32 @@ export type Chat = {
   title: string
   agent_name: string
   agent_role: string
+  welcome: string
+  agent_version: number
+  customer_deleted_at?: number
+  sources?: Record<string, number>
+  items?: {
+    sku: string
+    color?: string
+    quantity: number
+    unit: string
+    source: number
+    calculation: string
+    confirmation?: number
+    color_source?: number
+  }[]
+  totals?: Record<string, number>
+  change?: {
+    sku: string
+    color?: string
+    quantity: number
+    unit: string
+    source: number
+    action: string
+    confirmation?: number
+    choices: string[]
+  }
+  clarification?: string
   busy: boolean
   needs_reply?: boolean
   preview?: string

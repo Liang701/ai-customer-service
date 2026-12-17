@@ -1,6 +1,6 @@
 # 系统边界
 
-当前交付为本地单实例。Vue 经 Vite 代理访问 FastAPI，短轮询读取消息与状态。容器和 Nginx 留待部署阶段。
+当前交付提供本地单实例与 Docker Compose 单实例两种运行方式。本地开发时 Vue 经 Vite 代理访问 FastAPI；Docker 部署时由 Nginx 托管前端构建产物并反向代理 `api` 容器，SQLite 使用持久化卷，见 [Docker 部署](13-DEPLOYMENT.md)。下面的本地架构图说明客户问答、知识更新、人工接管三条流程的调用方向和读写位置；Docker 方式只把进入 FastAPI 的前置代理换成 Nginx。
 
 ```mermaid
 flowchart LR
@@ -38,8 +38,9 @@ flowchart LR
 |domain.py|客服身份标识、会话状态及合法流转，不依赖 FastAPI|
 |repository.py|按归属查询会话、增量读取消息、保存消息|
 |service.py|消息去重、状态切换、读取采购上下文、条件写回。写事务仍包含部分 SQL|
-|retrieval.py、prompt.py|采购信息提取、商品筛选和真实模型消息构建|
+|memory.py、purchase.py、retrieval.py、prompt.py|对话上下文、采购条目与待确认变更、规则和混合检索、模型提示构建|
 |ai.py、providers.py、settings.py|模型调用预算、错误分类、引用校验、独立 Provider 与环境配置|
+|guard.py|单进程消息频率限制、每日调用额度与模型并发信号量|
 |frontend/src/views、components|角色页面、登录页、共享布局和聊天消息流|
 |frontend/src/composables、api.ts|增量轮询、会话切换、消息去重与 HTTP 凭证|
 |management.py、catalog.py、diagnostics.py|业务资料与配置版本、FAQ 依赖、模拟和调用追踪|

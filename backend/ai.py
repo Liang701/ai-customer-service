@@ -6,8 +6,23 @@ import time
 from collections.abc import Callable
 
 from .db import query, tx
+from .memory import decorate
 from .providers import MockProvider, ProviderError, build_provider
 from .settings import ModelSettings
+
+MODEL_SLOTS = asyncio.Semaphore(5)
+STATE_CLAIM = re.compile(
+    r"已(?:经)?(?:"
+    r"(?:按|把|将|为|帮|给)[^。；;\n]{0,60}"
+    r"(?:调整|修改|更改|变更|增加|追加|替换|分配|更新|新增|删除|移除|取消|改色|拆分|记录|设置|设为|改为|换成|安排|执行)"
+    r"|(?:修改|调整|更改|变更|增加|追加|替换|分配|更新|新增|删除|移除|取消|改色|拆分|记录|设置|设为|改为|换成|安排|执行)"
+    r"|完成[^。；;\n]{0,10}(?:修改|调整|更改|变更|替换|分配|删除|移除|拆分|改色)"
+    r")"
+)
+
+
+def claims_state_change(answer: str) -> bool:
+    return bool(STATE_CLAIM.search(answer))
 
 
 def unsupported_claim(answer: str, facts: dict) -> bool:
@@ -55,14 +70,18 @@ async def run(
     deadline = time.monotonic() + budget
     for attempt in (1, 2):
         start = time.monotonic()
+        claim_rejected = False
         if not valid() or start >= deadline:
             break
         try:
             if provider is None:
                 raise ProviderError("configuration")
-            answer, refs = await asyncio.wait_for(
-                provider.generate(payload), min(timeout, deadline - start)
-            )
+            async with MODEL_SLOTS:
+                answer, refs = await asyncio.wait_for(
+                    provider.generate(payload), min(timeout, deadline - start)
+                )
+            if isinstance(answer, str) and answer.strip():
+                answer = decorate(answer, payload["profile"])
             if not isinstance(refs, list) or not all(
                 isinstance(k, str) and k in payload["facts"] for k in refs
             ):
@@ -71,6 +90,9 @@ async def run(
                 status = "empty"
             elif unsupported_claim(answer, payload["facts"]):
                 status = "unsupported_claim"
+            elif not payload.get("state_changed") and claims_state_change(answer):
+                status = "unsupported_claim"
+                claim_rejected = True
             else:
                 status = "success"
         except TimeoutError:
@@ -107,8 +129,16 @@ async def run(
                 c=cid,
             )
         if status == "success":
+            choices = payload.get("pending_choices")
+            if choices and (
+                not all(word in answer for word in choices)
+                or claims_state_change(answer)
+            ):
+                return decorate(payload["dialog_reply"], payload["profile"]), []
             return answer, list(dict.fromkeys(refs))
         if status in ("invalid_citation", "unsupported_claim"):
+            if claim_rejected:
+                return "我还没有修改采购明细。请补充要调整的款号、颜色和数量。", []
             return "该问题需要人工核实。", []
         if not retry:
             break

@@ -414,3 +414,105 @@ body {
     margin-bottom: 14px;
   }
 }
+
+.bar .env {
+  margin-left: auto;
+  color: #bdece3;
+  white-space: nowrap;
+}
+.bar .env + button {
+  margin-left: 0;
+}
+@media (max-width: 990px) {
+  .bar .env {
+    display: none;
+  }
+  .bar .env + button {
+    margin-left: auto;
+  }
+}
+.chat {
+  .filters {
+    flex-wrap: wrap;
+  }
+  .filters button {
+    padding: 6px 4px;
+  }
+  .archived,
+  .archived small {
+    color: #657077;
+    background: #e7eaed;
+  }
+  .archived.active {
+    outline: 1px solid #83918f;
+    outline-offset: -2px;
+  }
+  aside {
+    width: 270px;
+  }
+  aside .line {
+    background: #f0f6f5;
+    padding: 12px;
+    border-radius: 10px;
+    margin-bottom: 8px;
+    line-height: 1.7;
+  }
+  aside button:not(.el-button) {
+    font-size: 12px;
+    padding: 2px 0;
+    color: #08786a;
+  }
+  aside .total {
+    color: #08786a;
+    font-weight: 600;
+    padding: 6px 0;
+  }
+  aside .datum {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  aside .datum button {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  aside .case-id {
+    line-height: 1.6;
+    margin: 12px 0;
+  }
+  aside h4 {
+    margin: 18px 0 12px;
+  }
+  nav footer button {
+    color: #955537;
+  }
+  .welcome h1 {
+    overflow-wrap: anywhere;
+  }
+}
+
+.chat .chat-row {
+  position: relative;
+  &:has(.delete-chat) > button:first-child {
+    padding-right: 40px;
+  }
+  .delete-chat {
+    position: absolute;
+    right: 3px;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 0;
+    width: 36px;
+    height: 38px;
+    justify-content: center;
+    color: #637e78;
+  }
+  .delete-chat:hover,
+  .delete-chat:focus-visible {
+    background: #fce6e2;
+    color: #b12e21;
+  }
+}

@@ -23,5 +23,5 @@ export const router = createRouter({
 router.beforeEach((to) => {
   if (to.path === '/admin/login') return token() ? '/admin/conversations' : true
   if (to.path.startsWith('/admin/') && !token())
-    return { path: '/admin/login', query: { next: to.path } }
+    return { path: '/admin/login', query: { next: to.fullPath } }
 })

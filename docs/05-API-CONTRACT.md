@@ -48,3 +48,16 @@ conversation.context 新增可选 unit、color 和 customization。messages 中�
 ## V0.5 会话列表
 
 GET /api/v1/conversations 的客服响应增加可选 preview（最近一条非系统消息前 48 字）和 needs_reply（等待接管，或人工模式下最近一条非系统消息来自客户）。访客列表和消息详情不携带这两个字段。待处理表示尚需客服动作，与是否读过无关。搜索基于列表中的标题、编号、款号、最近消息摘要，不检索全文。
+
+## V0.5.3
+
+- Agent 新增 welcome 和 reply_prefix，最多 160 和 40 字，默认空。新会话绑定配置版本 agent_version。
+- 客服会话包含 sources、items、totals、clarification 和可选 customer_deleted_at。来源编号指向本会话客户消息，自动提取值仅供核实。多种单位分别汇总。
+- DELETE /api/v1/conversations/{cid} 仅允许所属访客操作。请求成功返回 ok，后续访客访问返回 404。客服可查历史，接管、恢复、模拟与回复均返回 409。
+
+## V1.0.0 交付契约
+
+- 会话响应的 `change` 和 `clarification` 同时向访客和客服返回，访客可据此点击确认、取消、分配、追加或替换；`items`、`totals`、`sources` 仍只返回给客服。
+- 待确认颜色拆分和改色在客户点击或输入确认前只保存为 pending，不计入采购合计；确认时校验当前有效商品资料，目标颜色或源颜色失效会清除 pending 并要求重新说明。
+- `GET /api/v1/admin/usage`（仅客服）返回最近 24 小时的调用数、失败数、涉及会话数和每日额度。
+- 后端的确定性回复（如待确认澄清、确认/取消、颜色匹配等）不调用模型，也不写入 `llm_call_logs`；涉及 Model 的请求仍按现有追踪接口记录每次尝试。

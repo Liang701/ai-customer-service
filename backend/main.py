@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 import secrets
 import time
@@ -23,6 +24,7 @@ from .management import router
 from .settings import ROOT
 
 sessions = {}
+logger = logging.getLogger("yiwu")
 
 
 @asynccontextmanager
@@ -47,7 +49,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="青屿客服",
-    version="0.5.0",
+    version="1.0.0",
     docs_url=None,
     lifespan=lifespan,
     responses={k: {"model": Failure} for k in (401, 404, 409, 422, 500)},
@@ -76,7 +78,14 @@ async def errors(request: Request, call_next):
     request.state.rid = rid
     try:
         response = await call_next(request)
-    except Exception:
+    except Exception as exc:
+        logger.error(
+            "unhandled request_id=%s method=%s path=%s error=%s",
+            rid,
+            request.method,
+            request.url.path,
+            type(exc).__name__,
+        )
         response = JSONResponse(
             {
                 "code": "INTERNAL_ERROR",
@@ -91,9 +100,12 @@ async def errors(request: Request, call_next):
 
 @app.exception_handler(ConversationError)
 async def business_error(request: Request, exc: ConversationError):
+    status = (
+        429 if exc.code == "RATE_LIMITED" else (404 if exc.code == "NOT_FOUND" else 409)
+    )
     return JSONResponse(
         {"code": exc.code, "detail": str(exc), "request_id": request.state.rid},
-        404 if exc.code == "NOT_FOUND" else 409,
+        status,
     )
 
 
@@ -149,6 +161,7 @@ async def health():
     provider = os.getenv("LLM_PROVIDER", "mock")
     return {
         "ok": True,
+        "version": app.version,
         "provider": provider,
         "model": os.getenv("LLM_MODEL", "") if provider == "openai" else "",
     }
@@ -222,6 +235,20 @@ async def chat(request: Request, cid: str, body: Message, owner=Depends(visitor)
 @app.post(api + "/admin/conversations/{cid}/reply", response_model=Ack)
 async def reply(request: Request, cid: str, body: Message, _=Depends(admin)):
     await s.send(cid, Operator.ADMIN, body, request.state.rid)
+    return {"ok": True}
+
+
+@app.delete(api + "/conversations/{cid}", response_model=Ack)
+async def remove_chat(cid: str, owner=Depends(visitor)):
+    with tx(True) as db:
+        repo.get(db, cid, owner)
+        query(
+            db,
+            """UPDATE conversations SET customer_deleted_at=:now,updated=:now,
+          active_request_id=NULL,simulation=NULL,expires=NULL,version=version+1 WHERE id=:c""",
+            now=time.time(),
+            c=cid,
+        )
     return {"ok": True}
 
 

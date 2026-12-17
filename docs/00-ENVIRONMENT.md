@@ -16,7 +16,7 @@ Node 22，npm 10。运行服务前在本地 .env 填写管理员密码。管理�
 
 ## 模型
 
-示例默认 LLM_PROVIDER=mock，离线演示无需凭证。真实调用设置 LLM_PROVIDER=openai，表示使用 OpenAI 兼容协议。目标为 https://api.deepseek.com，模型 deepseek-flash。python-dotenv 从进程 DEEPSEEK_API_KEY 展开 LLM_API_KEY。不要把真实值粘贴进示例、前端或提交记录。更换供应商时同时更换地址与对应凭据。真实运行会发送相关资料、会话内容并产生 API 用量。改动配置后重启服务。
+示例默认 LLM_PROVIDER=mock，离线演示无需凭证。真实调用设置 LLM_PROVIDER=openai，表示使用 OpenAI 兼容协议。目标为 https://api.deepseek.com，模型 deepseek-flash。在本地 `.env` 中填写 `LLM_API_KEY`，或通过进程环境变量提供同名变量。不要把真实值粘贴进示例、前端或提交记录。更换供应商时同时更换地址与对应凭据。真实运行会发送相关资料、会话内容并产生 API 用量。改动配置后重启服务。
 
 ## 本地命令
 

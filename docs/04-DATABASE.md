@@ -46,3 +46,7 @@ Remove-Item Env:DB_PATH
 ## 0004 模型诊断
 
 conversations 新增 simulation、expires，llm_call_logs 新增 created、scenario、outcome 与时间索引。字段均可为空，旧记录不补造时间。启动清理未消费模拟和中断状态。降级会丢弃这些新增字段，先备份数据库。
+
+## 0005 客户移除会话
+
+customer_deleted_at 是可空 Unix 时间。非空时会话关闭，版本递增，清除模拟及活动请求。旧 status 仅保留历史状态。回退 0005 会移除可见性控制字段，含已删除数据的实例不得直接回退上线。结构化明细、来源和待澄清项保存在会话 context JSON 内。旧会话无来源的历史字段不补造编号。

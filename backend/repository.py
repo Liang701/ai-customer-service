@@ -13,7 +13,8 @@ CHAT_SQL = "SELECT c.*, a.profile FROM conversations c JOIN agent_configs a ON a
 def get(db: Connection, cid: str, owner: Identity) -> dict:
     found = rows(
         db,
-        CHAT_SQL + "c.id=:c AND (:staff=1 OR visitor=:o)",
+        CHAT_SQL
+        + "c.id=:c AND (:staff=1 OR (visitor=:o AND customer_deleted_at IS NULL))",
         c=cid,
         staff=owner is Operator.ADMIN,
         o=owner if isinstance(owner, str) else None,
@@ -23,10 +24,30 @@ def get(db: Connection, cid: str, owner: Identity) -> dict:
     return found[0]
 
 
-def view(row: dict) -> dict:
+def view(row: dict, staff=False) -> dict:
+    ctx = json.loads(row["context"])
+    change = ctx.get("_pending") or ctx.get("_change")
+    extra = dict(
+        change=change if change and "sku" in change else None,
+        clarification=ctx.get("_clarify"),
+    )
+    if staff:
+        items = ctx.get("_items", [])
+        totals = {}
+        for line in items:
+            totals[line["unit"]] = totals.get(line["unit"], 0) + line["quantity"]
+        extra.update(
+            items=items,
+            totals=totals,
+            sources=ctx.get("_sources", {}),
+            customer_deleted_at=row["customer_deleted_at"],
+        )
     return {
+        **extra,
+        "welcome": json.loads(row["profile"]).get("welcome", ""),
+        "agent_version": row["agent_id"],
         **{k: row[k] for k in ("id", "title", "status", "updated", "version")},
-        "context": json.loads(row["context"]),
+        "context": ctx,
         "agent_name": json.loads(row["profile"])["name"],
         "agent_role": json.loads(row["profile"])["role"],
         "busy": bool(row["active_request_id"]),
@@ -41,8 +62,8 @@ def append(
     client: str | None = None,
     refs: tuple | list = (),
     evidence: dict | None = None,
-) -> None:
-    query(
+) -> int:
+    result = query(
         db,
         "INSERT INTO messages(conversation_id,role,content,client_id,citations,created,evidence_versions) VALUES(:c,:r,:m,:i,:f,:t,:e)",
         c=cid,
@@ -54,6 +75,7 @@ def append(
         t=time.time(),
     )
     query(db, "UPDATE conversations SET updated=:t WHERE id=:c", c=cid, t=time.time())
+    return result.lastrowid
 
 
 def listing(owner: Identity) -> list[dict]:
@@ -62,7 +84,10 @@ def listing(owner: Identity) -> list[dict]:
             return [
                 view(r)
                 for r in rows(
-                    db, CHAT_SQL + "visitor=:o ORDER BY updated DESC", o=owner
+                    db,
+                    CHAT_SQL
+                    + "visitor=:o AND customer_deleted_at IS NULL ORDER BY updated DESC",
+                    o=owner,
                 )
             ]
 
@@ -75,13 +100,14 @@ def listing(owner: Identity) -> list[dict]:
             LEFT JOIN messages m ON m.id=(
                 SELECT id FROM messages WHERE conversation_id=c.id AND role!='system'
                 ORDER BY id DESC LIMIT 1
-            ) ORDER BY c.updated DESC""",
+            ) WHERE c.customer_deleted_at IS NULL OR m.id IS NOT NULL ORDER BY c.updated DESC""",
         )
         return [
             dict(
-                view(r),
+                view(r, True),
                 preview=r["preview"],
-                needs_reply=(
+                needs_reply=r["customer_deleted_at"] is None
+                and (
                     r["status"] == "WAITING_HUMAN"
                     or (r["status"] == "HUMAN_ACTIVE" and r["last_role"] == "customer")
                 ),
@@ -105,7 +131,7 @@ def create(owner: str) -> dict:
 
 def messages(cid: str, after_id: int, owner: Identity) -> dict:
     with tx() as db:
-        conv = view(get(db, cid, owner))
+        conv = view(get(db, cid, owner), owner is Operator.ADMIN)
         msgs = rows(
             db,
             "SELECT id,role,content,citations,evidence_versions,created FROM messages WHERE conversation_id=:c AND id>:i ORDER BY id",
