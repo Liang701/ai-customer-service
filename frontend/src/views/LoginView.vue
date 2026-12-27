@@ -16,7 +16,7 @@ async function signIn() {
     )
     const next = new URLSearchParams(location.search).get('next')
     location.replace(
-      next && /^\/admin\/(agent|knowledge)$/.test(next) ? next : '/admin/conversations',
+      next && /^\/admin\/(agent|knowledge|calls)$/.test(next) ? next : '/admin/conversations',
     )
   } catch (e) {
     warn(e)

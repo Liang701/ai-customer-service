@@ -465,3 +465,72 @@ def test_redacted_provider_failure(client, monkeypatch):
     assert (
         c.get("admin/calls", headers=a).json()["items"][0]["result"] == "configuration"
     )
+
+
+def test_operator_queue_and_human_context(client):
+    c, u, a, p = client
+
+    def overview():
+        return c.get("conversations", headers=a).json()[0]
+
+    assert not overview()["needs_reply"]
+    send(c, u, p, "200 个带拉链的帆布袋有哪些颜色？")
+    c.post(p + "/handoff", headers=u)
+    assert overview()["needs_reply"]
+    send(c, u, p, "改成 350 个，深蓝色", "2")
+    c.post("admin/" + p + "/takeover", headers=a)
+    assert overview()["needs_reply"] and overview()["preview"] == "改成 350 个，深蓝色"
+    assert overview()["context"]["quantity"] == 350
+    assert "preview" not in c.get("conversations", headers=u).json()[0]
+    assert c.post(
+        "admin/" + p + "/reply",
+        headers=a,
+        json={"client_id": "op", "content": "我来核实"},
+    ).is_success
+    assert not overview()["needs_reply"]
+    send(c, u, p, "还需要印 Logo", "3")
+    assert (
+        overview()["needs_reply"] and overview()["context"]["customization"] == "LOGO"
+    )
+    assert c.get("admin/calls", headers=a).json()["total"] == 1
+    assert c.post("admin/" + p + "/resume", headers=a).is_success
+    assert not overview()["needs_reply"]
+    send(c, u, p, "周五能到吗", "4")
+    assert (
+        "B203 350 个"
+        in c.get(p + "/messages", headers=u).json()["messages"][-1]["content"]
+    )
+
+
+def test_parallel_conversations_during_handoff(client, monkeypatch):
+    c, u, a, p = client
+    other = "conversations/" + c.post("conversations", headers=u).json()["id"]
+    started = threading.Event()
+    release = threading.Event()
+    original = MockProvider.generate
+
+    async def delay(self, payload):
+        if "B203" in payload["question"]:
+            started.set()
+            await asyncio.to_thread(release.wait, 5)
+        return await original(self, payload)
+
+    monkeypatch.setattr(MockProvider, "generate", delay)
+    t = threading.Thread(target=send, args=(c, u, p, "B203 100个"))
+    t.start()
+    try:
+        assert started.wait(3)
+        assert send(c, u, p, "再问一次", "2").status_code == 409
+        assert c.post("admin/" + p + "/takeover", headers=a).is_success
+        assert send(c, u, other, "C103 400个").is_success
+        assert c.get(other + "/messages", headers=u).json()["conversation"]["context"][
+            "product_skus"
+        ] == ["C103"]
+        assert send(c, u, p, "改成 220 个", "3").is_success
+    finally:
+        release.set()
+        t.join()
+    data = c.get(p + "/messages", headers=a).json()
+    assert data["conversation"]["context"]["quantity"] == 220
+    assert all(m["role"] != "ai" for m in data["messages"])
+    assert c.get("admin/calls", headers=a).json()["total"] == 2

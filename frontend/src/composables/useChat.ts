@@ -7,8 +7,16 @@ export function useChat() {
   const chats = ref<Chat[]>([]),
     current = ref<Chat>(),
     messages = ref<Message[]>([])
-  const draft = ref(''),
-    offline = ref(false),
+  const drafts = ref(new Map<string, string>())
+  const draft = computed({
+    get: () => drafts.value.get(current.value?.id || '') || '',
+    set: (value: string) => {
+      if (!current.value) return
+      if (value) drafts.value.set(current.value.id, value)
+      else drafts.value.delete(current.value.id)
+    },
+  })
+  const offline = ref(false),
     menu = ref(false)
   const pending = ref(new Set<string>())
   const blocked = computed(
@@ -25,7 +33,6 @@ export function useChat() {
     generation++
     current.value = chat
     messages.value = []
-    draft.value = ''
     menu.value = false
     try {
       await sync()
@@ -115,10 +122,10 @@ export function useChat() {
         body,
       )
       retries.delete(id)
-      await sync()
+      if (current.value?.id === id) await sync().catch(warn)
     } catch (e) {
       retries.set(id, body)
-      if (current.value?.id === id) draft.value = text
+      if (!drafts.value.has(id)) drafts.value.set(id, text)
       warn(e)
     } finally {
       pending.value.delete(id)
@@ -133,6 +140,7 @@ export function useChat() {
     offline,
     menu,
     draft,
+    drafts,
     blocked,
     choose,
     create,

@@ -1,6 +1,6 @@
 # 青屿 · 企业礼品采购客服
 
-V0.4.0 待验收版。客户在线选款、追问和申请人工，客服在工作台查看采购摘要、接管回复和恢复 AI。前端 Vue 3 + Element Plus，后端 FastAPI + SQLAlchemy Core + SQLite。支持离线 Mock 和 DeepSeek 兼容接口。
+V0.5.0 待验收版。客户在线选款、追问和申请人工，客服在工作台查看采购摘要、接管回复和恢复 AI。前端 Vue 3 + Element Plus，后端 FastAPI + SQLAlchemy Core + SQLite。支持离线 Mock 和 DeepSeek 兼容接口。
 
 ## 本地启动
 
@@ -27,7 +27,8 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 1. 客户问“200 个带拉链的帆布袋有哪些颜色？”，检查 B203、米色、深蓝色。
 2. 追问“改成 350 个，周五能到吗？”，查看交期核实提示以及客服端数量。
 3. 客户点击转人工，客服接管。客户继续发消息，此时仅人工回复。客服点击恢复 AI 后，客户追问样品费用。
-4. 新建会话，确认采购信息隔离。切回原会话查看完整历史。
+4. 新建会话，确认采购信息隔离。切回原会话查看完整历史。切换时未发送的文字按会话保留在页面内存里。
+5. 客服点击「待处理」，输入 b203 查找待接管及待回复会话。人工期间客户修改数量后，查看采购信息变化。窄屏点击「详情」打开摘要。更多步骤见[分版本验收](docs/08-TEST-PLAN.md#v05-工作台验收)。
 
 真实联调需要系统环境变量 DEEPSEEK_API_KEY。使用示例中的 DeepSeek 地址、模型和密钥映射，将 LLM_PROVIDER 改为 openai 后重启。会向供应商发送相关业务资料与对话并产生费用。离线模拟可将 MOCK_SCENARIO 设置为 timeout、empty、timeout_once 或 empty_once，恢复时改回 normal 并重启。
 

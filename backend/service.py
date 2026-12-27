@@ -69,13 +69,23 @@ async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
                 t=body.content[:24],
                 c=cid,
             )
-        if row["status"] != AI:
-            return
-        if handoff:
+        if row["status"] == AI and handoff:
             change(db, row, WAIT)
             return
         records = catalog(db)
         facts = {k: r["content"] for k, r in records.items() if r["status"] == "active"}
+        context, ids, evidence = retrieve(
+            body.content, json.loads(row["context"]), facts
+        )
+        if row["status"] != AI:
+            # Local parsing keeps the operator summary current without calling a model.
+            query(
+                db,
+                "UPDATE conversations SET context=:ctx WHERE id=:c",
+                ctx=encode(context),
+                c=cid,
+            )
+            return
         live = {k: records[k]["version"] for k in facts}
         history = []
         for prev in rows(
@@ -89,9 +99,6 @@ async def send(cid: str, owner: Identity, body: Message, rid: str) -> None:
                     continue
             history.append({"role": prev["role"], "content": prev["content"]})
         profile = json.loads(row["profile"])
-        context, ids, evidence = retrieve(
-            body.content, json.loads(row["context"]), facts
-        )
         query(
             db,
             "UPDATE conversations SET simulation=NULL,expires=NULL,active_request_id=:r WHERE id=:c",

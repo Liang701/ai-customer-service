@@ -44,3 +44,7 @@ conversation.context 新增可选 unit、color 和 customization。messages 中�
 
 - PUT /conversations/{cid}/simulation 接收 scenario，可选 timeout、empty、timeout_once、empty_once、normal 或 null（取消）。仅空闲 AI 会话可设置，冲突返回 409。
 - GET /calls 支持 conversation_id、request_id、errors_only 和 page。每页 20 条，返回 items、total 和指定会话尚未消费的 scenario、expires。result 表示模型结果，outcome 表示处理动作，时间为 Unix 秒。旧记录的时间、来源和处理动作可为空。
+
+## V0.5 会话列表
+
+GET /api/v1/conversations 的客服响应增加可选 preview（最近一条非系统消息前 48 字）和 needs_reply（等待接管，或人工模式下最近一条非系统消息来自客户）。访客列表和消息详情不携带这两个字段。待处理表示尚需客服动作，与是否读过无关。搜索基于列表中的标题、编号、款号、最近消息摘要，不检索全文。

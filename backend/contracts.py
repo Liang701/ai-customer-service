@@ -33,6 +33,8 @@ class Conversation(BaseModel):
     version: int
     updated: float
     busy: bool
+    needs_reply: bool | None = None
+    preview: str | None = None
     agent_name: str
     agent_role: str
 
